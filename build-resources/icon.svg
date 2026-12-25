@@ -5,10 +5,12 @@
     </linearGradient>
   </defs>
   <rect x="92" y="92" width="840" height="840" rx="188" fill="url(#g)"/>
-  <g fill="none" stroke="#fff" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M300 392l132 120-132 120"/><path d="M500 650h130"/>
+  <!-- A shell prompt for the terminal, a signal for "on another computer". Strokes stay thick for 16 px. -->
+  <g fill="none" stroke="#fff" stroke-width="88" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 480l144 140-144 140"/><path d="M506 760h216"/>
   </g>
-  <g fill="none" stroke="#ffd166" stroke-width="44" stroke-linecap="round">
-    <path d="M640 430a120 120 0 0 1 84 84"/><path d="M640 320a230 230 0 0 1 194 194"/>
+  <circle cx="652" cy="486" r="54" fill="#ffd166"/>
+  <g fill="none" stroke="#ffd166" stroke-width="68" stroke-linecap="round">
+    <path d="M559 393A132 132 0 0 1 745 393"/><path d="M468 302A260 260 0 0 1 836 302"/>
   </g>
 </svg>
