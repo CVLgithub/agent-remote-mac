@@ -23,14 +23,14 @@ const CSS = [
   { name: "CSS contrast-color()", since: 147, use: /[:\s]contrast-color\(/ },
 ];
 
-// Findings that are real but cannot be fixed by the packaging. They warn instead of failing; remove them once fixed.
-const PDF = "pdf.js ships without polyfills: PDF previews can fail until web/ uses pdfjs-dist's legacy build";
-export const KNOWN = ["getOrInsertComputed", "Math.sumPrecise", "Uint8Array.fromBase64"].flatMap((api) =>
-  [/^PdfViewer-[\w-]+\.js$/, /^pdf\.worker\.min-[\w-]+\.mjs$/].map((file) => ({ file, api, reason: PDF })),
-);
+// Findings that are real but cannot be fixed yet: { file: /name/, api, reason }. They warn instead of failing.
+export const KNOWN = [];
 
 const guarded = (code, { name, guard }) => {
   const dotted = name.replace(".", "\\.");
+  // core-js installs a missing method with `$({target:"Math",stat:!0},{sumPrecise:…})`.
+  const [owner, method] = name.split(".");
+  if (method && new RegExp(`target:\\s?["'\`]${owner}["'\`][^{}]*\\},\\s?\\{${method}:`).test(code)) return true;
   return (guard ?? new RegExp(`typeof ${dotted}\\b|\\b${dotted}\\s*(\\?\\?=?|\\|\\|=?|&&|\\?[^.]|=(?!=))|if\\s?\\(${dotted}\\)`)).test(code);
 };
 

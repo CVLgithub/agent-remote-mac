@@ -63,6 +63,7 @@ test("the Chromium 128 check finds newer APIs and syntax, but not guarded or old
     "Promise.try(f); new Set().union(s); Object.groupBy(a, f); Array.fromAsync(a)",
     "const n = typeof Math.sumPrecise === 'function' ? Math.sumPrecise(a) : sum(a)",
     "if (Uint8Array.fromBase64) Uint8Array.fromBase64(a)",
+    'n({target:"Math",stat:!0},{sumPrecise:function(e){}}); Math.sumPrecise(a)',
     "Map.prototype.getOrInsertComputed ??= polyfill; m.getOrInsertComputed(1, f)",
   ]) {
     assert.deepEqual(await apis(fine), [], fine);

@@ -2,6 +2,7 @@ import { app, Menu, shell } from "electron";
 import { APP_NAME, RELEASES_URL } from "../shared/app.ts";
 import { Emit } from "../shared/channels.ts";
 import type { Feature } from "./context.ts";
+import { devToolsAllowed } from "./window.ts";
 
 /** German system menu. Its own entries reach the UI as the action names upstream uses. */
 export const menu: Feature = ({ emit }) => {
@@ -50,7 +51,7 @@ export const menu: Feature = ({ emit }) => {
           { role: "zoomOut", label: "Verkleinern" },
           { type: "separator" },
           { role: "togglefullscreen", label: "Vollbild" },
-          { role: "toggleDevTools", label: "Entwicklerwerkzeuge" },
+          ...(devToolsAllowed() ? [{ role: "toggleDevTools" as const, label: "Entwicklerwerkzeuge" }] : []),
         ],
       },
       {

@@ -15,10 +15,10 @@ Gewählt ist **B**. Ausschlaggebend war die Machbarkeitsprüfung mit T3 Code v0.
 
 | | A | B |
 |---|---|---|
-| Umfang, der zu Electron 32 passen muss | rund 85.000 Zeilen in `apps/desktop/src`, geschrieben für Electron 44 | rund 1.000 Zeilen eigener Code |
+| Umfang, der zu Electron 32 passen muss | rund 85.000 Zeilen in `apps/desktop/src`, geschrieben für Electron 44 | rund 1.300 Zeilen eigener Code |
 | Native Module | `koffi`, `ffi-rs`, `@napi-rs/keyring`, `xa11y`, `electron-webauthn`, Clerk, jeweils für macOS 10.15 zu prüfen | keine |
 | Server im Paket | muss entfernt werden | war nie drin |
-| Eingriffe in T3-Code | in Startablauf, Updater, Server, Fenstern und nativen Modulen | vier Patches, zusammen rund 320 Zeilen |
+| Eingriffe in T3-Code | in Startablauf, Updater, Server, Fenstern und nativen Modulen | fünf Patches, rund 190 geänderte Zeilen |
 | Bricht bei neuen Versionen | häufig, weil Startablauf und Updater oft geändert werden | an wenigen Stellen, und die Prüfungen melden es |
 
 B funktioniert, weil die Oberfläche fehlende Einträge der Brücke selbst erkennt und die zugehörigen Bedienelemente
@@ -38,7 +38,7 @@ src/shared             Namen der IPC-Kanäle und Konstanten
 scripts                Upstream holen, bauen, paketieren, prüfen
 test/contract          Typprüfung der Brücke gegen den Vertrag von T3 Code
 test/unit              schnelle Tests ohne Fenster
-test/e2e               Starttest mit Wegwerf-Servern und erfundenen Daten
+test/e2e               Tests am laufenden Programm, mit Wegwerf-Servern und erfundenen Daten
 ```
 
 Der Build holt den T3-Tag in einen eigenen Ordner, legt Overlay und Patches darüber, baut die Oberfläche nach
@@ -57,28 +57,72 @@ Der Build holt den T3-Tag in einen eigenen Ordner, legt Overlay und Patches dar�
 ## Sicherheit
 
 - Das Fenster lädt nur `agent-remote://app`. Dahinter liegen ausschließlich mitgelieferte Dateien.
-- `contextIsolation` und Sandbox sind an, `nodeIntegration` ist aus. Navigation, neue Fenster und `webview` sind blockiert.
-- Links öffnen im Standardbrowser, erlaubt sind nur `http`, `https` und `mailto`.
+- `contextIsolation` und Sandbox sind an, `nodeIntegration` ist aus. Navigation und `webview` sind blockiert, neue
+  Fenster gibt es nicht. DevTools gehen im ausgelieferten Paket nur mit `AGENT_REMOTE_DEVTOOLS=1`.
+- **Code:** Die CSP (`src/main/csp.ts`) erlaubt nur mitgelieferte Skripte. Die drei Skripte in der Startseite sind über
+  ihre Prüfsumme erlaubt, `unsafe-inline` und `eval` nicht. Folge: Skripte in HTML-Artefakten eines Pull Requests laufen
+  in der Vorschau nicht.
+- **Rahmen:** Dateien und HTML-Vorschauen zeigt die Oberfläche in Rahmen, die vom gekoppelten Rechner laden. Dessen
+  Adresse kennt die CSP nicht, deshalb prüft `features/connections.ts` jede Anfrage: Nur gekoppelte Rechner sind erlaubt.
+- **Links** öffnen im Standardbrowser, erlaubt sind nur `http`, `https` und `mailto`, höchstens zehn in zehn Sekunden.
+  Eine geöffnete HTML-Vorschau kann das auch ohne Klick auslösen, Electron 32 meldet den Unterschied nicht.
 - Erlaubte Rechte: Mikrofon, Mitteilungen, Zwischenablage. Alles andere wird abgelehnt.
-- Zugangsdaten verschlüsselt `safeStorage`, der Schlüssel liegt im macOS-Schlüsselbund. Ohne Schlüsselbund speichert
-  die App nichts.
+- Stürzt die Oberfläche ab, lädt sie neu. Nach drei Abstürzen in einer Minute fragt die App.
 - Lokale Umgebung, Updater, Telemetrie, Clerk und T3 Connect sind nicht eingebaut. Ein Test prüft, dass der
   Hauptprozess keine anderen Programme starten kann.
 
 Das größte bleibende Risiko ist Electron 32.3.3 selbst: Es ist die letzte Version für macOS 10.15 und bekommt seit
 März 2025 keine Sicherheitsupdates mehr. Deshalb zeigt die App nur eigene Inhalte und lädt keine fremden Seiten.
 
+## Gespeicherte Daten
+
+Alles liegt im Benutzerordner der App. Beschädigte Dateien verhindern den Start nicht.
+
+- `connections.json`: Rechner und Zugangsdaten, verschlüsselt mit `safeStorage`. Der Schlüssel liegt im
+  macOS-Schlüsselbund. `src/main/catalog.ts` überschreibt nie eine Datei, die es nicht lesen konnte:
+  - Kein Zugriff auf den Schlüsselbund: Die Datei bleibt, wie sie ist. Die App sagt das und speichert bis zum Neustart nichts.
+  - Datei beschädigt oder Schlüssel verloren: Die App bietet an, neu zu koppeln. Die alte Datei bleibt als
+    `connections.unreadable-<Zeit>.json` liegen.
+  - Leert die Oberfläche die Liste, weil sie das Format nicht kennt, bleibt die alte Datei ebenso erhalten.
+- `settings.json`: Einstellungen ohne Zugangsdaten. Eine beschädigte Datei wird beiseitegelegt, es gelten die Vorgaben.
+- `window.json`: Lage des Fensters. Unbrauchbare Werte werden ignoriert.
+
+## Verbindungen
+
+Ein Rechner kann mehrere Wege haben, etwa LAN und Tailscale: Einstellungen → Umgebungen → Liste → Routen → Route hinzufügen,
+mit einem Kopplungslink für die zweite Adresse. Die Oberfläche nimmt den ersten erreichbaren Weg und wechselt bei einem
+Ausfall. Der Hauptprozess meldet das Aufwachen des Macs (`Emit.systemResume`). Dann prüft die Oberfläche die Verbindung
+sofort, statt auf den nächsten Versuch zu warten.
+
 ## Eigenheiten von Chromium 128
 
 - In Dialogen werden Bereiche mit CSS-Maske schwarz, sobald ein Element darin eine eigene Ebene bekommt
   (`will-change`, Animationen). `web/electron32.css` schaltet die Masken dort ab. Der Starttest misst den Schwarzanteil
   jedes Bildes.
+- pdf.js braucht neuere Funktionen. `05-pdf-on-chromium-128.patch` nimmt deshalb dessen Legacy-Ausgabe, für die Seite und
+  den Worker.
 
 ## Verträglichkeit mit Servern
 
 Client und Server müssen dieselbe `ORCHESTRATION_PROTOCOL_VERSION` sprechen. v0.1.17 und 0.1.16-nightly.20261212.6106
 nutzen beide Version 2. Passt ein Server nicht, zeigt die Oberfläche das bei diesem Rechner an, die anderen bleiben
-nutzbar. Die CI fährt den Starttest gegen beide Versionen aus `test/servers.json`.
+nutzbar. Ist der Server neuer, verweist die Meldung auf Agent Remote und nicht auf die offizielle App. Die CI fährt den Starttest gegen beide Versionen aus `test/servers.json`.
+
+## Tests am laufenden Programm
+
+Jede Datei in `test/e2e` startet, was sie braucht, und läuft für sich. Alle nehmen `APP` und `SERVERS` wie `run.mjs`.
+
+| Datei | Prüft |
+|---|---|
+| `run.mjs` | Koppeln, Chat, Diff, Dateien, Terminal, Neustart, gegen jede Serverversion |
+| `connections.mjs` | zwei Wege, Ausfall, Aufwachen, Netz weg und wieder da |
+| `versions.mjs` | Rechner mit älterem oder neuerem Protokoll |
+| `storage.mjs` | beschädigte Dateien, gesperrter Schlüsselbund, unbekanntes Format |
+| `surface.mjs` | nichts Unmögliches in der Oberfläche, PDF-Vorschau |
+| `security.mjs` | eingeschleuster Code, fremde Seiten, neue Fenster, Absturzschleife |
+
+`storage.mjs` und einzelne Schritte der anderen greifen über `--inspect` in den Hauptprozess ein. Das geht nur mit einem
+bloßen Electron und `dist/app`, denn im Paket ist `--inspect` abgeschaltet. Dort überspringen sie diese Schritte.
 
 ## Paket und CI
 

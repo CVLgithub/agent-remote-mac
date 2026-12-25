@@ -1,0 +1,26 @@
+diff --git a/apps/web/src/components/files/PdfViewer.tsx b/apps/web/src/components/files/PdfViewer.tsx
+index d45e9289..e96df2ae 100644
+--- a/apps/web/src/components/files/PdfViewer.tsx
++++ b/apps/web/src/components/files/PdfViewer.tsx
+@@ -11,7 +11,7 @@ import {
+   type MouseEvent,
+   type ReactNode,
+ } from "react";
+-import { PasswordResponses, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
++import { PasswordResponses, TextLayer, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+ import { useMessages, msg, useGT, plural, part } from "gt-react";
+ 
+ import { ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
+diff --git a/apps/web/src/components/files/pdfDocument.ts b/apps/web/src/components/files/pdfDocument.ts
+index 32e8aefb..644740d6 100644
+--- a/apps/web/src/components/files/pdfDocument.ts
++++ b/apps/web/src/components/files/pdfDocument.ts
+@@ -1,5 +1,6 @@
+-import { getDocument, GlobalWorkerOptions, PDFWorker } from "pdfjs-dist";
+-import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
++// Agent Remote: the legacy build brings what Chromium 128 lacks, in the page and in the worker.
++import { getDocument, GlobalWorkerOptions, PDFWorker } from "pdfjs-dist/legacy/build/pdf.mjs";
++import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+ import fallbackUrl from "pdfjs-dist/wasm/openjpeg_nowasm_fallback.js?url";
+ 
+ GlobalWorkerOptions.workerSrc = workerUrl;

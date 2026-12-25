@@ -13,8 +13,21 @@ index 2326e0f1..2623aacd 100644
            <div id="boot-shell-progress" hidden>
              <p id="boot-shell-progress-title">Finishing update</p>
              <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/components/GitHubStarPrompt.tsx b/apps/web/src/components/GitHubStarPrompt.tsx
+index 60afd5c4..38746ba1 100644
+--- a/apps/web/src/components/GitHubStarPrompt.tsx
++++ b/apps/web/src/components/GitHubStarPrompt.tsx
+@@ -275,6 +275,8 @@ async function starRepository(environmentId: EnvironmentId) {
+  * or once the environment's GitHub account starred the repo.
+  */
+ export async function recordPromptSent(environmentId: EnvironmentId): Promise<void> {
++  // Agent Remote: no request for a GitHub star.
++  if (window.desktopBridge) return;
+   if (shownThisSession || promptCheckInFlight || isDismissedAnywhere()) return;
+   try {
+     const sent = (getLocalStorageItem(SENT_KEY, Schema.Number) ?? 0) + 1;
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
-index 7f736e26..b1a3048f 100644
+index f331422c..aadfcd11 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
 +++ b/apps/web/src/components/settings/SettingsPanels.tsx
 @@ -2655,7 +2655,10 @@ export function AboutSettingsPanel() {
@@ -106,6 +119,70 @@ index 09cfca22..bf59a970 100644
        deviceType: "desktop",
        os: clientOsFromElectronPlatform(input.desktopBridge.getClientPlatform()),
        surface: "desktop",
+diff --git a/apps/web/src/lib/bootError.ts b/apps/web/src/lib/bootError.ts
+index d9b3c66b..4fa33f8e 100644
+--- a/apps/web/src/lib/bootError.ts
++++ b/apps/web/src/lib/bootError.ts
+@@ -2,7 +2,7 @@ import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+ 
+ const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
+ const DOWNLOAD_URL = "https://t3.codes/download";
+-const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
++const ISSUE_URL = "https://github.com/CVLgithub/agent-remote-mac/issues/new";
+ const LAST_FAILURE_KEY = "t3code:boot-failed-at";
+ const REPEAT_FAILURE_MS = 5 * 60_000;
+ const MAX_CAUSES = 3;
+@@ -261,7 +261,7 @@ function mountUpdateButton(
+ }
+ 
+ export function showBootError(error: unknown) {
+-  console.error("T3 Code failed to start.", error);
++  console.error("Agent Remote failed to start.", error);
+   const bootShell = document.getElementById("boot-shell");
+   if (!bootShell) return;
+ 
+@@ -280,7 +280,7 @@ export function showBootError(error: unknown) {
+   };
+ 
+   const message = element("div", {}, [
+-    element("h1", { textContent: "T3 Code failed to start" }),
++    element("h1", { textContent: "Agent Remote failed to start" }),
+     element("p", {
+       textContent: offline
+         ? "This browser appears to be offline. Check the connection, then reload."
+@@ -355,7 +355,7 @@ export function showBootError(error: unknown) {
+ 
+   const issue = new URL(ISSUE_URL);
+   issue.searchParams.set("template", "bug_report.yml");
+-  issue.searchParams.set("title", "T3 Code failed to start");
++  issue.searchParams.set("title", "Agent Remote failed to start");
+   issue.searchParams.set("area", "apps/web");
+   issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
+   issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
+@@ -365,23 +365,6 @@ export function showBootError(error: unknown) {
+ 
+   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
+     element("summary", { textContent: "More options if it keeps failing" }),
+-    ...(bridge
+-      ? [
+-          link(
+-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
+-            nightly
+-              ? "Download and reinstall the latest nightly build"
+-              : "Download and reinstall T3 Code",
+-          ),
+-        ]
+-      : []),
+-    element("div", {}, [
+-      element("p", {
+-        textContent:
+-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
+-      }),
+-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
+-    ]),
+     element("div", {}, [
+       details,
+       element("p", {
 diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
 index 04c47e1b..ccb9f928 100644
 --- a/apps/web/vite.config.ts
@@ -119,3 +196,16 @@ index 04c47e1b..ccb9f928 100644
        return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
      },
    };
+diff --git a/packages/client-runtime/src/connection/compatibility.ts b/packages/client-runtime/src/connection/compatibility.ts
+index 7db8089a..e5e4318b 100644
+--- a/packages/client-runtime/src/connection/compatibility.ts
++++ b/packages/client-runtime/src/connection/compatibility.ts
+@@ -23,7 +23,7 @@ export function orchestrationProtocolCompatibilityError(
+     ? new ConnectionBlockedError({
+         reason: "unsupported",
+         ...translatableDetail(
+-          msg`This client is not supported by this server. Update your app or use a compatible release to connect to ${{ host: descriptor.label }}.`,
++          msg`Auf ${{ host: descriptor.label }} läuft eine neuere T3-Code-Version, die Agent Remote noch nicht unterstützt. Andere Rechner sind davon nicht betroffen.`,
+         ),
+       })
+     : new ConnectionBlockedError({

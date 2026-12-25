@@ -3,7 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Emit, Invoke } from "../../shared/channels.ts";
 import type { AppContext, Feature } from "../context.ts";
-import { externalUrl } from "../links.ts";
+import { openExternal } from "../open-external.ts";
 import { bytes, integer, InvalidInputError, nothing, nullable, object, oneOf, record, string } from "../validate.ts";
 
 const SETTINGS_PANES: Readonly<Record<string, string>> = {
@@ -59,12 +59,7 @@ function showContextMenu(context: AppContext, items: readonly MenuItemInput[]): 
 export const system: Feature = (context) => {
   const { emit, handle } = context;
 
-  handle(Invoke.openExternal, string(16_384), async (value) => {
-    const url = externalUrl(value);
-    if (url === null) return false;
-    await shell.openExternal(url);
-    return true;
-  });
+  handle(Invoke.openExternal, string(16_384), openExternal);
 
   handle(Invoke.openSystemSettings, string(100), async (pane) => {
     const url = SETTINGS_PANES[pane];
