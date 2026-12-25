@@ -3,6 +3,14 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dir="${UPSTREAM_DIR:-$root/build/upstream}"
+
+# The result only depends on these inputs, so an unchanged tree is not built twice. FORCE=1 builds anyway.
+key="$(cd "$root" && find upstream.json web build-resources scripts/build-web.sh scripts/make-icons.mjs -type f -print0 |
+  LC_ALL=C sort -z | xargs -0 shasum -a 256 | shasum -a 256 | cut -d' ' -f1)"
+if [ -z "${FORCE:-}" ] && [ -f "$root/dist/web/index.html" ] && [ "$(cat "$root/dist/web.key" 2>/dev/null)" = "$key" ]; then
+  echo "Web UI is up to date."
+  exit 0
+fi
 bash "$root/scripts/fetch-upstream.sh"
 
 # One build at a time per checkout: patches are applied in place.
@@ -21,7 +29,8 @@ for patch in "$root"/web/patches/*.patch; do
 done
 
 tag="$(node -p 'require(process.argv[1]).tag' "$root/upstream.json")"
-rm -rf "$root/dist/web"
+cat "$root/web/electron32.css" >> "$dir/apps/web/src/index.css"
+rm -rf "$root/dist/web" "$root/dist/web.key"
 # Without these keys Clerk, T3 Connect and relay tracing are never loaded.
 (
   cd "$dir/apps/web"
@@ -29,4 +38,5 @@ rm -rf "$root/dist/web"
     APP_VERSION="${tag#v}" T3CODE_WEB_SOURCEMAP=false \
     node_modules/.bin/vp build --outDir "$root/dist/web" --emptyOutDir --logLevel warn
 )
+echo "$key" > "$root/dist/web.key"
 echo "Web UI ${tag#v} built in dist/web ($(du -sh "$root/dist/web" | cut -f1))"

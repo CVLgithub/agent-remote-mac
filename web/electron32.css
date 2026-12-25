@@ -1,0 +1,7 @@
+
+/* Agent Remote: inside a dialog, Chromium 128 paints a masked scroller solid black once a descendant gets its own
+   compositor layer (will-change, running animations). The masks only fade the scroll edges, so dialogs go without. */
+[role="dialog"] :is(.topbar-scroll-fade, .virtualized-scroll-fade, [data-slot="scroll-area-viewport"]) {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}

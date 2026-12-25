@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, session } from "electron";
+import { app, BrowserWindow, dialog, safeStorage, session } from "electron";
 import * as path from "node:path";
 import { APP_NAME } from "../shared/app.ts";
 import { Emit } from "../shared/channels.ts";
@@ -59,6 +59,8 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
+      // Test machines on Linux have no keyring. The Mac app never ships this path: macOS always uses the keychain.
+      if (process.platform === "linux" && override) safeStorage.setUsePlainTextEncryption(true);
       app.setAboutPanelOptions({
         applicationName: APP_NAME,
         applicationVersion: app.getVersion(),
@@ -72,6 +74,10 @@ if (!app.requestSingleInstanceLock()) {
       await openWindow();
     })
     .catch((error: unknown) => {
+      if (override) {
+        console.error(error);
+        return app.exit(1);
+      }
       dialog.showErrorBox(`${APP_NAME} konnte nicht starten`, error instanceof Error ? error.message : "Unbekannter Fehler");
       app.exit(1);
     });

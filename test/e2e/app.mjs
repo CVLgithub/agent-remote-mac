@@ -8,11 +8,15 @@ import { freePort, GiveUp, sleep, until } from "./server.mjs";
 export async function startApp({ command, root, userData, env = {} }) {
   const profile = userData ?? mkdtempSync(join(root, "app-"));
   const port = await freePort();
-  const headless = process.platform === "linux" ? ["--ozone-platform=headless", "--no-sandbox", "--disable-gpu"] : [];
+  // Electron 32 crashes when it opens a window on the headless platform, so Linux needs a (virtual) X display.
+  const linux = process.platform === "linux";
+  if (linux && !process.env.DISPLAY) throw new Error("Set DISPLAY to an X server, for example a private Xvfb.");
+  const flags = linux ? ["--ozone-platform=x11", "--no-sandbox", ...(process.env.AGENT_REMOTE_GPU_FLAGS?.split(" ") ?? ["--disable-gpu"]), "--password-store=basic"] : [];
   const [file, ...args] = command;
-  const child = spawn(file, [...headless, `--remote-debugging-port=${port}`, ...args], {
+  const child = spawn(file, [...flags, `--remote-debugging-port=${port}`, ...args], {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "de_DE.UTF-8",
+      ...(linux ? { DISPLAY: process.env.DISPLAY } : {}),
       AGENT_REMOTE_USER_DATA: profile, ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -45,7 +49,7 @@ export async function startApp({ command, root, userData, env = {} }) {
     page.on("console", (message) => {
       if (message.type() === "error") problems.push(`console: ${message.text()}`);
     });
-    return { page, browser, profile, problems, output: () => output, stop };
+    return { page, browser, port, profile, problems, output: () => output, stop };
   } catch (error) {
     await stop();
     throw error;
