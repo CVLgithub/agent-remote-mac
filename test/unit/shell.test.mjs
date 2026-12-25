@@ -7,7 +7,11 @@ import { load } from "./load.mjs";
 const { resolveAsset } = await load("src/main/assets.ts");
 const { contentSecurityPolicy, inlineScriptHashes } = await load("src/main/csp.ts");
 const { externalUrl } = await load("src/main/links.ts");
-const { mayLoadInFrame } = await load("src/main/frames.ts");
+const { concernsFrame, mayLoadInFrame } = await load("src/main/frames.ts");
+const { contextMenuTemplate } = await load("src/main/context-menu.ts", "export const Menu = {}; export const clipboard = {};");
+const { restrictPermissions } = await load(
+  "src/main/permissions.ts", "export const BrowserWindow = {}, dialog = {}, shell = {}, systemPreferences = {};",
+);
 const { restoreBounds } = await load("src/main/bounds.ts");
 const { rateLimit } = await load("src/main/rate-limit.ts");
 
@@ -46,6 +50,61 @@ test("frames show paired computers only", () => {
     assert.equal(mayLoadInFrame(url, paired), false, url);
   }
   assert.equal(mayLoadInFrame("http://127.0.0.1:4000/", new Set()), false);
+  assert.equal(mayLoadInFrame("ws://127.0.0.1:4000/ws", paired), true);
+  assert.equal(mayLoadInFrame("wss://rechner.example/ws", paired), true);
+  assert.equal(mayLoadInFrame("ws://rechner.example/ws", paired), false);
+});
+
+test("whatever a frame loads counts as the frame's, not only its page", () => {
+  const ui = { parent: null };
+  assert.equal(concernsFrame({ resourceType: "subFrame", frame: ui }), true);
+  assert.equal(concernsFrame({ resourceType: "script", frame: { parent: ui } }), true);
+  assert.equal(concernsFrame({ resourceType: "xhr", frame: { get parent() { throw new Error("disposed"); } } }), true);
+  // A worker, which may be one of a preview.
+  for (const frame of [null, undefined]) assert.equal(concernsFrame({ resourceType: "xhr", frame }), true);
+  assert.equal(concernsFrame({ resourceType: "xhr", frame: ui }), false);
+});
+
+test("only the UI itself gets rights, and never a frame that Electron passes off as the UI", () => {
+  let check;
+  restrictPermissions({
+    setPermissionRequestHandler() {}, setDevicePermissionHandler() {}, setDisplayMediaRequestHandler() {},
+    setPermissionCheckHandler: (handler) => (check = handler),
+  });
+  const app = "agent-remote://app";
+  const microphone = { isMainFrame: true, mediaType: "audio", securityOrigin: `${app}/` };
+  assert.equal(check(null, "media", `${app}/`, microphone), true);
+  assert.equal(check(null, "notifications", app, { isMainFrame: true }), true);
+  for (const [permission, origin, details] of [
+    ["media", `${app}/`, { ...microphone, securityOrigin: "http://127.0.0.1:4000/" }],
+    ["media", `${app}/`, { ...microphone, securityOrigin: undefined }],
+    ["media", `${app}/`, { ...microphone, mediaType: "video" }],
+    ["media", "http://127.0.0.1:4000/", microphone],
+    ["notifications", app, { isMainFrame: false }],
+    ["geolocation", app, { isMainFrame: true }],
+  ]) assert.equal(check(null, permission, origin, details), false, JSON.stringify([permission, origin, details]));
+});
+
+test("a right-click offers what fits the place", () => {
+  const nothing = { canCut: false, canCopy: false, canPaste: false, canSelectAll: true };
+  const place = { dictionarySuggestions: [], editFlags: nothing, isEditable: false, linkURL: "", mediaType: "none", misspelledWord: "", selectionText: "" };
+  const done = [];
+  const actions = { replace: (word) => done.push(word), copyText: (text) => done.push(text), copyImage: () => done.push("image") };
+  const menu = (params) => contextMenuTemplate({ ...place, ...params }, actions);
+  const labels = (params) => menu(params).map((item) => item.label ?? "-");
+  assert.deepEqual(menu({}), []);
+  assert.deepEqual(labels({ selectionText: "Wort" }), ["Kopieren"]);
+  assert.deepEqual(labels({ isEditable: true }), ["Ausschneiden", "Kopieren", "Einsetzen", "Alles auswählen"]);
+  assert.deepEqual(menu({ isEditable: true }).map((item) => item.enabled), [false, false, false, true]);
+  const words = ["eins", "zwei", "drei", "vier", "fünf", "sechs"];
+  const misspelled = menu({ isEditable: true, misspelledWord: "x", dictionarySuggestions: words });
+  assert.deepEqual(misspelled.slice(0, 6).map((item) => item.label ?? item.type), [...words.slice(0, 5), "separator"]);
+  assert.deepEqual(labels({ isEditable: true, misspelledWord: "x" }).slice(0, 2), ["Keine Vorschläge", "-"]);
+  assert.deepEqual(labels({ linkURL: "https://example.com/", mediaType: "image" }), ["Link kopieren", "-", "Bild kopieren"]);
+  assert.deepEqual(labels({ linkURL: "agent-remote://app/#/settings" }), []);
+  misspelled[1].click();
+  for (const item of menu({ linkURL: "mailto:demo@example.com", mediaType: "image" })) item.click?.();
+  assert.deepEqual(done, ["zwei", "demo@example.com", "image"]);
 });
 
 test("the window returns to its place, but never out of reach", () => {

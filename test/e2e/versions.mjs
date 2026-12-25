@@ -33,6 +33,8 @@ async function startDisguise(server) {
     socket.on("close", () => sockets.delete(socket)).on("error", () => undefined);
   });
   proxy.on("upgrade", (incoming, socket, head) => {
+    // As a real server does when the versions differ. The app may connect without asking for the descriptor again.
+    if (version !== null) return socket.end("HTTP/1.1 426 Upgrade Required\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
     const upstream = connect(server.port, server.host, () => {
       const headers = incoming.rawHeaders.flatMap((value, index, all) => (index % 2 ? [] : [`${value}: ${all[index + 1]}`]));
       upstream.write(`GET ${incoming.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
@@ -94,8 +96,13 @@ await scenario(async ({ step, openServer, openApp, defer, out }) => {
     await until("both computers", async () => (await page.getByText("Connected").count()) >= 2);
     disguise.become(ours + 1);
     await page.getByText("Client not supported").waitFor();
-    await page.getByText("Client not supported").hover();
-    await page.getByText("die Agent Remote noch nicht unterstützt").waitFor();
+    // The hint only opens for a pointer that moves onto the status, and the list may still be moving underneath it.
+    await until("the hint", async () => {
+      await page.mouse.move(5, 5);
+      await page.getByText("Client not supported").hover({ timeout: 2_000 });
+      await page.getByText("die Agent Remote noch nicht unterstützt").waitFor({ timeout: 2_000 });
+      return true;
+    }, 15_000);
     assert.doesNotMatch(await page.getByRole("dialog").last().innerText(), misleading);
     await page.screenshot({ path: join(out, "versions-3-other-works.png") });
     await south.cli("environment", "name", "Rechner Süd im Büro");

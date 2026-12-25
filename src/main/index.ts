@@ -24,8 +24,8 @@ registerSchemePrivileges();
 let main: BrowserWindow | null = null;
 const currentWindow = () => (main !== null && !main.isDestroyed() ? main : null);
 
-async function openWindow(): Promise<void> {
-  const window = await createMainWindow(app.getPath("userData"));
+async function openWindow(page: string): Promise<void> {
+  const window = await createMainWindow(app.getPath("userData"), page);
   main = window;
   window.on("focus", () => context.emit(Emit.notificationBadgeClear));
   window.on("closed", () => {
@@ -33,8 +33,20 @@ async function openWindow(): Promise<void> {
   });
 }
 
+let opening: Promise<void> | null = null;
+/** A second call while the window is on its way must not open another one. */
+async function showWindow(page = ""): Promise<void> {
+  const window = currentWindow();
+  if (window === null) return (opening ??= openWindow(page).finally(() => (opening = null)));
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+const show = () => void showWindow().catch(() => undefined);
+
 const context: AppContext = {
   window: currentWindow,
+  showWindow,
   handle: createHandle(currentWindow),
   emit: (channel, payload) => currentWindow()?.webContents.send(channel, payload),
   onQuit: (dispose) => void app.on("will-quit", dispose),
@@ -44,14 +56,9 @@ const context: AppContext = {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    const window = currentWindow();
-    if (window?.isMinimized()) window.restore();
-    window?.show();
-    window?.focus();
-  });
+  app.on("second-instance", () => void app.whenReady().then(show));
   app.on("activate", () => {
-    if (app.isReady() && currentWindow() === null) void openWindow();
+    if (app.isReady() && currentWindow() === null) show();
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
@@ -71,7 +78,7 @@ if (!app.requestSingleInstanceLock()) {
       restrictPermissions(session.defaultSession);
       serveApp(webRoot(app.getAppPath()));
       for (const feature of FEATURES) feature(context);
-      await openWindow();
+      await showWindow();
     })
     .catch((error: unknown) => {
       if (override) {

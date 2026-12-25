@@ -107,6 +107,8 @@ async function packageDarwin() {
       LSApplicationCategoryType: "public.app-category.developer-tools",
       NSHumanReadableCopyright: "Inoffizieller Client, nicht mit T3 Tools, Inc. verbunden.",
       NSMicrophoneUsageDescription: "Agent Remote nimmt nur auf, wenn du die Spracheingabe startest. Den Text erkennt dein verbundener Rechner.",
+      // macOS 15 and newer ask before an app may reach computers in the local network.
+      NSLocalNetworkUsageDescription: "Agent Remote verbindet sich mit deinen Rechnern im Heimnetz, auf denen T3 Code läuft.",
       ElectronAsarIntegrity: { "Resources/app.asar": asarIntegrity(join(resources, "app.asar")) },
     });
     for (const key of ["NSCameraUsageDescription", "NSBluetoothAlwaysUsageDescription", "NSBluetoothPeripheralUsageDescription", "NSAudioCaptureUsageDescription"]) {

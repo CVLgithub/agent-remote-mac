@@ -6,6 +6,8 @@ import type { Parser } from "./validate.ts";
 export interface AppContext {
   /** The main window, or null while none exists. */
   readonly window: () => BrowserWindow | null;
+  /** Brings the main window to the front. A closed one opens anew, at `page` of the UI if given, such as "/settings/general". */
+  readonly showWindow: (page?: string) => Promise<void>;
   /** Registers one request. Only the app's own main frame may call it, and `parse` checks the payload. */
   readonly handle: <Input, Output>(
     channel: InvokeChannel,

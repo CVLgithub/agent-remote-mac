@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { APP_NAME, APP_ORIGIN, PRELOAD_FACTS_ARGUMENT, type PreloadFacts } from "../shared/app.ts";
 import { Emit, SYNC_FULLSCREEN, type EmitChannel } from "../shared/channels.ts";
 import { MIN_HEIGHT, MIN_WIDTH, restoreBounds } from "./bounds.ts";
+import { installContextMenu } from "./context-menu.ts";
 import { isTrustedSender } from "./ipc.ts";
 import { openExternal } from "./open-external.ts";
 import { rateLimit } from "./rate-limit.ts";
@@ -22,7 +23,22 @@ export const devToolsAllowed = () => !app.isPackaged || process.env.AGENT_REMOTE
 
 const isAppUrl = (url: string) => url === APP_ORIGIN || url.startsWith(`${APP_ORIGIN}/`);
 
-export async function createMainWindow(userDataPath: string): Promise<BrowserWindow> {
+/** Keeps the three window buttons in the middle of the UI's top bar, which grows with the zoom while they do not. */
+function placeWindowButtons(window: BrowserWindow): void {
+  if (process.platform !== "darwin" || window.isDestroyed() || window.isFullScreen()) return;
+  const [topBar, button] = [52, 14];
+  window.setWindowButtonPosition({ x: 16, y: Math.round((topBar * window.webContents.getZoomFactor() - button) / 2) });
+}
+
+/** Zooms the UI by a step, or back to normal with null. */
+export function zoom(window: BrowserWindow | null, step: number | null): void {
+  if (window === null) return;
+  const { webContents } = window;
+  webContents.setZoomLevel(step === null ? 0 : Math.max(-3, Math.min(webContents.getZoomLevel() + step, 5)));
+  placeWindowButtons(window);
+}
+
+export async function createMainWindow(userDataPath: string, page = ""): Promise<BrowserWindow> {
   const boundsFile = path.join(userDataPath, "window.json");
   const savedBounds = await readText(boundsFile).catch(() => null);
   const window = new BrowserWindow({
@@ -35,7 +51,7 @@ export async function createMainWindow(userDataPath: string): Promise<BrowserWin
     title: APP_NAME,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 18 } }
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 19 } }
       : {}),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
@@ -90,12 +106,23 @@ export async function createMainWindow(userDataPath: string): Promise<BrowserWin
       });
   });
 
+  installContextMenu(window);
+  // A held ⌘W closes one panel, not each one behind it.
+  contents.on("before-input-event", (event, input) => {
+    const held = input.type === "keyDown" && input.isAutoRepeat && !input.alt && !input.shift;
+    if (held && (process.platform === "darwin" ? input.meta : input.control) && input.key.toLowerCase() === "w") event.preventDefault();
+  });
   contents.on("input-event", (_event, input) => {
     if (input.type === "gestureScrollBegin") emit(Emit.trackpadScrollBegin);
     else if (input.type === "gestureScrollEnd") emit(Emit.trackpadScrollEnd);
   });
   window.on("enter-full-screen", () => emit(Emit.fullscreen, true));
-  window.on("leave-full-screen", () => emit(Emit.fullscreen, false));
+  window.on("leave-full-screen", () => {
+    emit(Emit.fullscreen, false);
+    placeWindowButtons(window);
+  });
+  // Chromium remembers the zoom from the last run.
+  contents.on("did-finish-load", () => placeWindowButtons(window));
   const onFullscreen = (event: Electron.IpcMainEvent) => {
     event.returnValue = isTrustedSender(event, window) && window.isFullScreen();
   };
@@ -118,6 +145,6 @@ export async function createMainWindow(userDataPath: string): Promise<BrowserWin
 
   window.once("ready-to-show", () => window.show());
   // A reload during the first load rejects this promise; the reload itself is fine.
-  window.loadURL(`${APP_ORIGIN}/`).catch(() => undefined);
+  window.loadURL(`${APP_ORIGIN}/${page && `#${page}`}`).catch(() => undefined);
   return window;
 }
