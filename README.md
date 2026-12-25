@@ -101,6 +101,8 @@ Updates sind halb automatisch.
 
 Die neue Version hat eine neue Ad-hoc-Signatur. Deshalb fragt macOS vielleicht wieder nach dem Schlüsselbund. Dann **Immer erlauben** wählen. Vielleicht ist auch wieder Rechtsklick → **Öffnen** nötig.
 
+Der Pfeil unten in der Seitenleiste gehört nicht dazu. Er aktualisiert nach einer Rückfrage T3 Code und die Agenten auf deinen **gekoppelten Rechnern**. Sieh vorher unter [Welche Server passen](#welche-server-passen) nach, ob es Agent Remote schon mit dieser T3-Version gibt.
+
 ## Bekannte Lücken
 
 - Nicht auf echtem Catalina getestet.
