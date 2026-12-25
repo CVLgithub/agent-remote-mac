@@ -6,6 +6,9 @@ import { nothing, record } from "../validate.ts";
 
 const MAX_SETTINGS_LENGTH = 4 * 1024 * 1024;
 
+/** Upstream always starts in English. This client starts in the system's language; the settings can change it. */
+const FIRST_START = { language: "system" };
+
 /** UI preferences. They hold no credentials; the UI fills in defaults for missing keys. */
 export const settings: Feature = ({ handle, userDataPath }) => {
   const file = path.join(userDataPath, "settings.json");
@@ -14,7 +17,7 @@ export const settings: Feature = ({ handle, userDataPath }) => {
   handle(Invoke.getClientSettings, nothing, () =>
     inOrder(async () => {
       const raw = await readText(file);
-      return raw === null ? null : record(JSON.parse(raw));
+      return raw === null ? FIRST_START : record(JSON.parse(raw));
     }),
   );
 

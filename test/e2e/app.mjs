@@ -5,17 +5,18 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { freePort, GiveUp, sleep, until } from "./server.mjs";
 
-export async function startApp({ command, root, userData, env = {} }) {
+export async function startApp({ command, root, userData, language = "en", env = {} }) {
   const profile = userData ?? mkdtempSync(join(root, "app-"));
   const port = await freePort();
   // Electron 32 crashes when it opens a window on the headless platform, so Linux needs a (virtual) X display.
   const linux = process.platform === "linux";
   if (linux && !process.env.DISPLAY) throw new Error("Set DISPLAY to an X server, for example a private Xvfb.");
   const flags = linux ? ["--ozone-platform=x11", "--no-sandbox", ...(process.env.AGENT_REMOTE_GPU_FLAGS?.split(" ") ?? ["--disable-gpu"]), "--password-store=basic"] : [];
+  if (process.platform === "darwin") flags.push("-AppleLanguages", `(${language})`);
   const [file, ...args] = command;
   const child = spawn(file, [...flags, `--remote-debugging-port=${port}`, ...args], {
     env: {
-      PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "de_DE.UTF-8",
+      PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: `${language}.UTF-8`, LANGUAGE: language,
       ...(linux ? { DISPLAY: process.env.DISPLAY } : {}),
       AGENT_REMOTE_USER_DATA: profile, ...env,
     },

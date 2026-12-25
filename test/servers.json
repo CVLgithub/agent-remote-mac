@@ -1,0 +1,10 @@
+{
+  "0.1.17": {
+    "linux-x64": "bf4f5fb427ccc44d980f67884252febc8f34f5902ac07734c1cac2b2b33f332e",
+    "darwin-x64": "b963ab4f5d36a099cd6c3b7ba9f4898c0715766eefc1058ee51a1e38885b4638"
+  },
+  "0.1.16-nightly.20261212.6106": {
+    "linux-x64": "3549a85885f2ddcffd48f94795d997d248ae452379c92359e44458ec712504e6",
+    "darwin-x64": "2bfc211a878b1d4c125f8c14b17bee44eb1a3286e08dc4ac97be9b3cddae377e"
+  }
+}
