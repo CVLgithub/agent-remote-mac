@@ -166,7 +166,8 @@ try {
   await step("reconnects after a restart, in the system's language", async () => {
     await app.stop({ keepProfile: true });
     await open({ language: "de" });
-    for (const server of servers) await app.page.getByText(title(server)).first().click();
+    // The first click waits for the cold start, which takes several seconds on a busy machine.
+    for (const server of servers) await app.page.getByText(title(server)).first().click({ timeout: 25_000 });
     await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     await app.page.getByText("Erledigt", { exact: true }).first().waitFor();
     await picture("08-deutsch");
