@@ -9,6 +9,10 @@ import { nothing, string } from "../validate.ts";
 
 const MAX_CATALOG_LENGTH = 4 * 1024 * 1024;
 
+let origins: () => ReadonlySet<string> = () => new Set();
+/** Addresses of the paired computers, for features that check an address from the UI. */
+export const pairedOrigins = (): ReadonlySet<string> => origins();
+
 /**
  * Saved servers and their access tokens. The file only ever holds ciphertext whose key is in the
  * macOS keychain. Without the keychain nothing is stored, and the user is told.
@@ -72,6 +76,7 @@ export const connections: Feature = ({ handle, userDataPath, window }) => {
     },
   );
 
+  origins = catalog.origins;
   handle(Invoke.getConnectionCatalog, nothing, () => inOrder(catalog.read));
   handle(Invoke.setConnectionCatalog, string(MAX_CATALOG_LENGTH), (value) => inOrder(() => catalog.write(value)));
 
@@ -79,6 +84,6 @@ export const connections: Feature = ({ handle, userDataPath, window }) => {
   // HTML previews from a paired computer, never a foreign website.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ["http://*/*", "https://*/*"], types: ["subFrame"] },
-    ({ url }, callback) => callback({ cancel: !mayLoadInFrame(url, catalog.origins()) }),
+    ({ url }, callback) => callback({ cancel: !mayLoadInFrame(url, pairedOrigins()) }),
   );
 };

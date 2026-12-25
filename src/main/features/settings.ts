@@ -6,8 +6,11 @@ import { nothing, record } from "../validate.ts";
 
 const MAX_SETTINGS_LENGTH = 4 * 1024 * 1024;
 
-/** Upstream always starts in English. This client starts in the system's language; the settings can change it. */
-const FIRST_START = { language: "system" };
+/**
+ * What applies until the UI saves its settings for the first time. Upstream starts in English and without
+ * notifications; this client uses the system's language and tells when a thread needs its user.
+ */
+const FIRST_START = { language: "system", notificationMode: "notifications" };
 
 /** UI preferences. They hold no credentials; the UI fills in defaults for missing keys. */
 export const settings: Feature = ({ handle, userDataPath }) => {
