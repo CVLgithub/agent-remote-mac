@@ -17,7 +17,8 @@ export async function startApp({ command, root, userData, language = "en", env =
   const child = spawn(file, [...flags, `--remote-debugging-port=${port}`, ...args], {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: `${language}.UTF-8`, LANGUAGE: language,
-      ...(linux ? { DISPLAY: process.env.DISPLAY } : {}),
+      // Without the last entry Chromium waits for a session bus that test machines do not have.
+      ...(linux ? { DISPLAY: process.env.DISPLAY, DBUS_SESSION_BUS_ADDRESS: "disabled:", ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}) } : {}),
       AGENT_REMOTE_USER_DATA: profile, ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -41,7 +42,9 @@ export async function startApp({ command, root, userData, language = "en", env =
         return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       },
       30_000,
-    );
+    ).catch((error) => {
+      throw error instanceof GiveUp ? error : new Error(`${error.message}\nOutput of the app: ${output.slice(-1500)}`);
+    });
     const page = await until("the app window", () =>
       browser.contexts()[0]?.pages().find((candidate) => candidate.url().startsWith("agent-remote://app")),
     );
