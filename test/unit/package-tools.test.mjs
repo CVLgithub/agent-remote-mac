@@ -1,16 +1,17 @@
 // Version scheme, property lists, the Chromium 128 check and the log filter.
 import assert from "node:assert/strict";
 import { createPackage } from "@electron/asar";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { inspectAsset } from "../../scripts/check-web.mjs";
+import { checkWeb, inspectAsset } from "../../scripts/check-web.mjs";
 import { checkPlist } from "../../scripts/check-app.mjs";
 import { asarIntegrity } from "../../scripts/harden.mjs";
 import { buildPlist, parsePlist } from "../../scripts/plist.mjs";
 import { redact } from "../../scripts/redact.mjs";
 import { versions } from "../../scripts/version.mjs";
+import { folder } from "./load.mjs";
 
 const json = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"));
 
@@ -49,6 +50,13 @@ test("Info.plist is checked against app.asar", async (t) => {
     ElectronAsarIntegrity: { "Resources/app.asar": { algorithm: "SHA256", hash: "0".repeat(64) } },
   };
   assert.equal(checkPlist(bad, archive).length, 3);
+});
+
+test("a T3 logo in the built UI is an error, icons of other products are not", async (t) => {
+  const web = folder(t);
+  mkdirSync(join(web, "assets"));
+  for (const name of ["t3-black-web-apple-touch-180-Ab12.png", "claude-Ab12.svg", "icon-512x512.png", "t3-core-Ab12.js"]) writeFileSync(join(web, "assets", name), "");
+  assert.deepEqual((await checkWeb(web)).errors, ["assets/t3-black-web-apple-touch-180-Ab12.png: a T3 logo"]);
 });
 
 test("the Chromium 128 check finds newer APIs and syntax, but not guarded or older ones", async () => {

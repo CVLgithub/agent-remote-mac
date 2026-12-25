@@ -72,9 +72,12 @@ Danach startet sie wie jede andere App.
 
 ## Rechner koppeln
 
-1. Auf dem Rechner mit T3 Code im Terminal `t3 pair` eingeben. Es erscheint ein Link.
-2. In der App auf **Kopplungslink hinzufügen** klicken. Oder: **Einstellungen** → **Umgebungen** → **Umgebung hinzufügen**.
-3. Den Link einfügen.
+1. Der Rechner mit T3 Code muss im Netz erreichbar sein. Eine dieser Möglichkeiten reicht:
+   - **Heimnetz:** auf dem Rechner im Terminal `t3 up --lan` eingeben. T3 Code startet dabei vielleicht neu, laufende Agenten brechen dann ab.
+   - **Tailscale:** im nächsten Schritt `t3 pair --tailscale` statt `t3 pair` eingeben.
+2. Auf dem Rechner im Terminal `t3 pair` eingeben. Es erscheint ein Link. Beginnt er mit `http://127.0.0.1`, fehlt noch Schritt 1.
+3. In der App auf **Kopplungslink hinzufügen** klicken. Oder: **Einstellungen** → **Umgebungen** → **Umgebung hinzufügen**.
+4. Den Link einfügen.
 
 - Der Link gilt **5 Minuten** und nur einmal.
 - Jeden Rechner nur **einmal** koppeln.
@@ -105,6 +108,8 @@ Die neue Version hat eine neue Ad-hoc-Signatur. Deshalb fragt macOS vielleicht w
 - Nach einem Update fragt macOS vielleicht wieder nach dem Mikrofon.
 - Ist das Fenster geschlossen, kommen keine Mitteilungen, und weitergeleitete Ports sind zu.
 - Ports unter 1024 leitet die App nicht weiter.
+- HTML-Vorschauen laden nichts aus dem Internet nach. Seiten mit fremden Skripten, Schriften oder Bildern sehen dort unvollständig aus.
+- ⌘W schließt Bereiche und Terminals, aber nicht das Fenster. Das geht über den roten Knopf oder das Menü **Fenster**.
 
 ## Risiko: alte Electron-Version
 
@@ -117,7 +122,9 @@ Was die App dagegen tut:
 - Die Oberfläche läuft in einer Sandbox ohne Zugriff auf Node.
 - Zugangsdaten liegen verschlüsselt, der Schlüssel im macOS-Schlüsselbund.
 
-Trotzdem zeigt die App Texte und Dateien von deinen Rechnern an. **Kopple sie nur mit eigenen Rechnern.**
+Chattexte und Adressen deiner Rechner speichert die App dagegen unverschlüsselt in ihrem Benutzerordner, wie ein Browser. Wer das nicht möchte, schaltet FileVault ein.
+
+Trotz allem zeigt die App Texte und Dateien von deinen Rechnern an, auch HTML-Dateien mit deren eigenen Skripten. **Kopple sie nur mit eigenen Rechnern.**
 
 ## Entwicklung
 

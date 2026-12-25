@@ -1,4 +1,4 @@
-// Electron 32 runs Chromium 128. Fails when the built web UI needs something newer.
+// Electron 32 runs Chromium 128. Fails when the built web UI needs something newer, or carries a logo of T3 Tools.
 //   node scripts/check-web.mjs [dist/web]
 import { transform } from "esbuild";
 import { readFileSync } from "node:fs";
@@ -22,6 +22,9 @@ const CSS = [
   { name: "CSS @function", since: 139, use: /@function\s+--/ },
   { name: "CSS contrast-color()", since: 147, use: /[:\s]contrast-color\(/ },
 ];
+
+// Their trademark rules do not allow it. web/overlay replaces the components that show one.
+const LOGO = /^t3[-_.].*\.(png|svg|jpe?g|webp|avif|gif|ico|icns)$/i;
 
 // Findings that are real but cannot be fixed yet: { file: /name/, api, reason }. They warn instead of failing.
 export const KNOWN = [];
@@ -52,7 +55,9 @@ export async function inspectAsset(file, code) {
 export async function checkWeb(folder, known = KNOWN) {
   const errors = [];
   const warnings = [];
-  const files = walk(folder).filter((file) => /\.(m?js|css)$/.test(file));
+  const all = walk(folder);
+  for (const file of all.filter((path) => LOGO.test(basename(path)))) errors.push(`${relative(folder, file)}: a T3 logo`);
+  const files = all.filter((file) => /\.(m?js|css)$/.test(file));
   for (const file of files) {
     for (const { api, since } of await inspectAsset(file, readFileSync(file, "utf8"))) {
       const message = `${relative(folder, file)}: ${api}${since ? ` needs Chromium ${since}` : ""}`;

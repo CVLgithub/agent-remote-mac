@@ -66,6 +66,9 @@ Der Build holt den T3-Tag in einen eigenen Ordner, legt Overlay und Patches dar�
   in der Vorschau nicht.
 - **Rahmen:** Dateien und HTML-Vorschauen zeigt die Oberfläche in Rahmen, die vom gekoppelten Rechner laden. Dessen
   Adresse kennt die CSP nicht, deshalb prüft `features/connections.ts` jede Anfrage: Nur gekoppelte Rechner sind erlaubt.
+  Das gilt auch für alles, was eine Vorschau nachlädt, also Skripte, Bilder, Abrufe, WebSockets und Worker. Ihre eigenen
+  Skripte laufen, aber ohne Brücke, Mikrofon und Zwischenablage. Rahmen können die Dateien unter `agent-remote://app`
+  lesen (GHSA-v3j7, GHSA-j84w). Über dieses Schema deshalb nie Nutzerdaten ausliefern.
 - **Links** öffnen im Standardbrowser, erlaubt sind nur `http`, `https` und `mailto`, höchstens zehn in zehn Sekunden.
   Eine geöffnete HTML-Vorschau kann das auch ohne Klick auslösen, Electron 32 meldet den Unterschied nicht.
 - **Weitergeleitete Ports** lauschen nur auf 127.0.0.1. Einzelheiten stehen unter „Port-Weiterleitung“.
@@ -89,6 +92,8 @@ Alles liegt im Benutzerordner der App. Beschädigte Dateien verhindern den Start
   - Leert die Oberfläche die Liste, weil sie das Format nicht kennt, bleibt die alte Datei ebenso erhalten.
 - `settings.json`: Einstellungen ohne Zugangsdaten. Eine beschädigte Datei wird beiseitegelegt, es gelten die Vorgaben.
 - `window.json`: Lage des Fensters. Unbrauchbare Werte werden ignoriert.
+- Dazu kommen die Ordner von Chromium. Dort liegen Adressen der Rechner (Cache) und Chattexte (IndexedDB)
+  unverschlüsselt, wie in jedem Browser. Zugangsdaten stehen dort nicht, `storage.mjs` durchsucht jede Datei danach.
 
 ## Verbindungen
 
@@ -162,9 +167,10 @@ Jede Datei in `test/e2e` startet, was sie braucht, und läuft für sich. Alle ne
 | `surface.mjs` | nichts Unmögliches in der Oberfläche, PDF-Vorschau |
 | `security.mjs` | eingeschleuster Code, fremde Seiten, neue Fenster, Absturzschleife |
 | `ports.mjs` | Weiterleiten über Liste, Link und Befehlspalette, große und parallele Antworten, nur 127.0.0.1, Ablehnung, Stopp |
+| `window.mjs` | Kontextmenü, ⌘W, Zoom, Fenster schließen und wieder öffnen, Einstellungen aus dem Menü |
 | `extras.mjs` | Mitteilung, Zahl am Dock-Symbol, Klick, Aufnahme bis zum Rechner, gesperrtes Mikrofon |
 
-`storage.mjs` und einzelne Schritte der anderen greifen über `--inspect` in den Hauptprozess ein. Das geht nur mit einem
+`storage.mjs`, `window.mjs` und einzelne Schritte der anderen greifen über `--inspect` in den Hauptprozess ein. Das geht nur mit einem
 bloßen Electron und `dist/app`, denn im Paket ist `--inspect` abgeschaltet. Dort überspringen sie diese Schritte.
 
 In `ports.mjs` laufen App und Server auf einer Maschine. Ein Verteiler dazwischen gibt dem „anderen“ Rechner eigene
@@ -181,7 +187,7 @@ nachgestellt.
 
 - `check-app.mjs` prüft das Paket ohne Mac: jede Mach-O-Datei (x86_64, macOS 10.15), reiner Client, Fuses, Prüfsumme.
   `check-package.sh` prüft auf dem Mac zusätzlich mit `lipo`, `vtool`, `codesign` und `plutil`.
-- `check-web.mjs` sucht in der Web-Oberfläche nach Syntax und APIs, die Chromium 128 nicht hat.
+- `check-web.mjs` sucht in der Web-Oberfläche nach Syntax und APIs, die Chromium 128 nicht hat, und nach Logos von T3.
 - Versionen: `CFBundleShortVersionString` ist die App-Version (`0.1.0`), `CFBundleVersion` enthält beide (`100.117` für
   App 0.1.0 mit T3 Code 0.1.17), das ZIP heißt `Agent-Remote-0.1.0-t3-0.1.17-macos10.15-x64.zip`.
 - `.github/workflows/build.yml` ist wiederverwendbar (`workflow_call`) und nimmt T3-Tag und App-Version als Eingaben;
