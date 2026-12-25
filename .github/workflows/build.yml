@@ -1,0 +1,257 @@
+# Build, checks, start test and the Mac package. Called by ci.yml, and meant to be called by the update workflow too.
+name: Build and verify
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref of this repository to build (default is the ref of the caller)
+        type: string
+        default: ''
+      upstream-tag:
+        description: T3 Code release such as v0.1.18 (default is upstream.json)
+        type: string
+        default: ''
+      upstream-commit:
+        description: Commit of that tag (default is what the tag points at now)
+        type: string
+        default: ''
+      app-version:
+        description: App version such as 0.2.0 (default is package.json)
+        type: string
+        default: ''
+      allow-api-digest:
+        description: Accept GitHub's digest for a test server that test/servers.json does not pin
+        type: boolean
+        default: false
+    outputs:
+      artifact:
+        description: Artifact with the Mac ZIP and its SHA-256
+        value: ${{ jobs.mac.outputs.artifact }}
+      tag:
+        description: T3 Code tag that was built
+        value: ${{ jobs.build.outputs.tag }}
+      commit:
+        description: Its commit
+        value: ${{ jobs.build.outputs.commit }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # With pipefail, so that filtering a test's output does not hide its failure.
+    shell: bash
+
+env:
+  NODE_VERSION: 26.14.0
+  PNPM_VERSION: 12.26.0
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+  APP_VERSION: ${{ inputs.app-version }}
+
+jobs:
+  build:
+    name: Build and check the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      commit: ${{ steps.plan.outputs.commit }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      servers: ${{ steps.plan.outputs.servers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Use the requested T3 Code release
+        if: inputs.upstream-tag != ''
+        env:
+          TAG: ${{ inputs.upstream-tag }}
+          COMMIT: ${{ inputs.upstream-commit }}
+        run: node scripts/set-upstream.mjs "$TAG" ${COMMIT:+"$COMMIT"}
+      - run: npm ci
+      - name: Plan versions and test servers
+        id: plan
+        run: |
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { readFileSync } from "node:fs";
+          import { versions } from "./scripts/version.mjs";
+          const json = (file) => JSON.parse(readFileSync(file, "utf8"));
+          const upstream = json("upstream.json");
+          const version = versions(process.env.APP_VERSION?.trim() || json("package.json").version, upstream.tag);
+          console.log(`tag=${upstream.tag}`);
+          console.log(`commit=${upstream.commit}`);
+          console.log(`artifact=${version.zip.replace(/\.zip$/, "")}`);
+          console.log(`servers=${JSON.stringify([...new Set([version.t3, ...Object.keys(json("test/servers.json"))])])}`);
+          JS
+      - name: Install pnpm
+        run: |
+          npm install -g "pnpm@$PNPM_VERSION"
+          echo "PNPM_STORE=$(pnpm store path)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.PNPM_STORE }}
+          key: pnpm-${{ runner.os }}-${{ env.PNPM_VERSION }}-${{ steps.plan.outputs.commit }}
+          restore-keys: pnpm-${{ runner.os }}-${{ env.PNPM_VERSION }}-
+      # build-web.sh writes the same inputs into dist/web.key and skips an unchanged build.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            dist/web
+            dist/web.key
+          key: web-${{ hashFiles('upstream.json', 'web/**', 'build-resources/**', 'scripts/build-web.sh', 'scripts/make-icons.mjs') }}
+      - name: Fetch the pinned T3 Code release
+        run: bash scripts/fetch-upstream.sh
+      - name: Typecheck against Electron 32
+        run: npm run typecheck
+      - name: Check our bridge against T3 Code's contract
+        run: npm run check:contract
+      - run: npm test
+      - run: npm run build:app
+      - run: npm run build:web
+      - name: Check the web UI against Chromium 128
+        run: npm run check:web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: |
+            dist/app
+            dist/web
+            !dist/app/web
+          retention-days: 3
+          if-no-files-found: error
+
+  linux:
+    name: Start test with T3 ${{ matrix.server }} (Linux)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ${{ fromJSON(needs.build.outputs.servers) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Use the same T3 Code release
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: node scripts/set-upstream.mjs "$TAG" "$COMMIT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/electron/*.zip
+          key: electron-linux-x64-${{ hashFiles('package-lock.json') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/servers
+          key: server-linux-x64-${{ matrix.server }}-${{ hashFiles('test/servers.json') }}
+      - run: npm ci
+      - name: Put app.asar into a Linux Electron with the same fuses
+        run: |
+          unzip -q "$(bash scripts/fetch-electron.sh linux-x64)" -d build/electron/linux
+          node scripts/package.mjs linux build/electron/linux
+      - name: Start test
+        env:
+          SERVER: ${{ matrix.server }}
+          ALLOW_API_DIGEST: ${{ inputs.allow-api-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SERVERS="$(node test/e2e/fetch-servers.mjs "$SERVER")"
+          unset GH_TOKEN
+          SERVERS="$SERVERS" APP='["out/linux/electron"]' \
+            xvfb-run -a -s "-screen 0 1440x900x24" node test/e2e/run.mjs 2>&1 | node scripts/redact.mjs
+      - name: Remove pairing links from the failure report
+        if: ${{ !cancelled() }}
+        run: node scripts/redact.mjs screenshots/failure.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-linux-${{ matrix.server }}
+          path: screenshots
+          retention-days: 14
+          if-no-files-found: ignore
+
+  mac:
+    name: Package and start on an Intel Mac
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ needs.build.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Use the same T3 Code release
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: node scripts/set-upstream.mjs "$TAG" "$COMMIT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/electron/*.zip
+          key: electron-darwin-x64-${{ hashFiles('package-lock.json') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/servers
+          key: server-darwin-x64-${{ needs.build.outputs.tag }}-${{ hashFiles('test/servers.json') }}
+      - run: npm ci
+      - name: Package
+        run: bash scripts/package-mac.sh
+      - name: Check the package
+        run: bash scripts/check-package.sh "out/Agent Remote.app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: |
+            out/*.zip
+            out/*.zip.sha256
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - name: Start test
+        env:
+          VERSIONS: ${{ join(fromJSON(needs.build.outputs.servers), ' ') }}
+          ALLOW_API_DIGEST: ${{ inputs.allow-api-digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -ra versions <<< "$VERSIONS"
+          SERVERS="$(node test/e2e/fetch-servers.mjs "${versions[@]}")"
+          unset GH_TOKEN
+          SERVERS="$SERVERS" APP="[\"$PWD/out/Agent Remote.app/Contents/MacOS/Agent Remote\"]" \
+            node test/e2e/run.mjs 2>&1 | node scripts/redact.mjs
+      - name: Remove pairing links from the failure report
+        if: ${{ !cancelled() }}
+        run: node scripts/redact.mjs screenshots/failure.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screenshots-mac
+          path: screenshots
+          retention-days: 14
+          if-no-files-found: ignore

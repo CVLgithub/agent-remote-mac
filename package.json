@@ -12,7 +12,8 @@
     "build:app": "node scripts/build-app.mjs",
     "build:web": "bash scripts/build-web.sh",
     "test": "node --test --test-concurrency=2 'test/unit/*.test.mjs'",
-    "check:contract": "tsc -p tsconfig.contract.json"
+    "check:contract": "tsc -p tsconfig.contract.json",
+    "check:web": "node scripts/check-web.mjs"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",

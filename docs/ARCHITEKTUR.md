@@ -79,3 +79,17 @@ März 2025 keine Sicherheitsupdates mehr. Deshalb zeigt die App nur eigene Inhal
 Client und Server müssen dieselbe `ORCHESTRATION_PROTOCOL_VERSION` sprechen. v0.1.17 und 0.1.16-nightly.20261212.6106
 nutzen beide Version 2. Passt ein Server nicht, zeigt die Oberfläche das bei diesem Rechner an, die anderen bleiben
 nutzbar. Die CI fährt den Starttest gegen beide Versionen aus `test/servers.json`.
+
+## Paket und CI
+
+`scripts/package.mjs` setzt aus dem fertigen Electron, `dist/app` und `dist/web` die App zusammen: App-Code in
+`app.asar` samt Prüfsumme in der `Info.plist`, dazu Fuses (kein `ELECTRON_RUN_AS_NODE`, keine `NODE_OPTIONS`, kein
+`--inspect`, Code nur aus `app.asar`). Unterschrieben und gezippt wird nur auf dem Mac, alles andere geht auch unter Linux.
+
+- `check-app.mjs` prüft das Paket ohne Mac: jede Mach-O-Datei (x86_64, macOS 10.15), reiner Client, Fuses, Prüfsumme.
+  `check-package.sh` prüft auf dem Mac zusätzlich mit `lipo`, `vtool`, `codesign` und `plutil`.
+- `check-web.mjs` sucht in der Web-Oberfläche nach Syntax und APIs, die Chromium 128 nicht hat.
+- Versionen: `CFBundleShortVersionString` ist die App-Version (`0.1.0`), `CFBundleVersion` enthält beide (`100.117` für
+  App 0.1.0 mit T3 Code 0.1.17), das ZIP heißt `Agent-Remote-0.1.0-t3-0.1.17-macos10.15-x64.zip`.
+- `.github/workflows/build.yml` ist wiederverwendbar (`workflow_call`) und nimmt T3-Tag und App-Version als Eingaben;
+  `ci.yml` ruft ihn auf. Ein Testserver ohne Eintrag in `test/servers.json` wird nur mit `allow-api-digest` angenommen.
