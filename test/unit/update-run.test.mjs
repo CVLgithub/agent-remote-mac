@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { github } from "../../scripts/github.mjs";
-import { plan, publish, publishTag, report } from "../../scripts/update.mjs";
+import { applyUpdate, plan, publish, publishTag, report } from "../../scripts/update.mjs";
 import { BOT, marker } from "../../scripts/update-logic.mjs";
 import { versions } from "../../scripts/version.mjs";
 
@@ -137,6 +137,15 @@ test("publish: release commits, pushes without force, publishes and closes the i
   assert.match(git.log[order[2]], /--latest=true/);
   assert.deepEqual(git.did(/--force| -f /), []);
   assert.deepEqual(writes.filter((w) => w.key.startsWith("PATCH")).map((w) => w.key), [`PATCH ${REPO}/issues/3`, `PATCH ${REPO}/issues/4`]);
+});
+
+test("an update tests the four newest servers only", (t) => {
+  const root = checkout(t);
+  for (let patch = 18; patch <= 22; patch++) applyUpdate(root, { tag: `v0.1.${patch}`, commit: COMMIT, app: "0.1.1", servers: { "linux-x64": "1" } });
+  const versions = () => Object.keys(JSON.parse(readFileSync(join(root, "test/servers.json"), "utf8")));
+  assert.deepEqual(versions(), ["0.1.22", "0.1.21", "0.1.20", "0.1.19"]);
+  applyUpdate(root, { tag: "v0.1.22", commit: COMMIT, app: "0.1.2", servers: { "linux-x64": "1" } });
+  assert.equal(versions().length, 4);
 });
 
 test("publish: nothing when main moved, before or during the push", async (t) => {

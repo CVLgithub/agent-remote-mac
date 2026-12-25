@@ -84,10 +84,7 @@ Danach startet sie wie jede andere App.
 
 ## Welche Server passen
 
-Geprüft sind diese Versionen von T3 Code:
-
-- 0.1.17
-- 0.1.16-nightly.20261212.6106
+Jedes Release wird mit echten T3-Servern getestet. Welche Versionen das sind, steht in [test/servers.json](test/servers.json). Beim ersten Release waren es 0.1.17 und 0.1.16-nightly.20261212.6106.
 
 App und Server müssen dieselbe Protokollversion sprechen. Passt ein Server nicht, zeigt die App das bei diesem Rechner an. Die anderen Rechner funktionieren weiter. Welche T3-Version in der App steckt, steht in [upstream.json](upstream.json) und im Namen des ZIPs.
 

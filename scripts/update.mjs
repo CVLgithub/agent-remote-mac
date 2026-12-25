@@ -21,6 +21,7 @@ import { versions } from "./version.mjs";
 
 const UPSTREAM = "pingdotgg/t3code";
 const BROKEN_COMMIT = "0".repeat(40);
+const TESTED_SERVERS = 4;
 
 const readJson = (root, file) => JSON.parse(readFileSync(join(root, file), "utf8"));
 const writeJson = (root, file, value) => writeFileSync(join(root, file), `${JSON.stringify(value, null, 2)}\n`);
@@ -70,7 +71,9 @@ export function applyUpdate(root, { tag, commit, app, servers }) {
   writeJson(root, "package-lock.json", lock);
   const known = readJson(root, "test/servers.json");
   const t3 = tag.slice(1);
-  if (servers && !known[t3]) writeJson(root, "test/servers.json", { [t3]: servers, ...known });
+  if (!servers || known[t3]) return;
+  // Newest first. Each entry is a CI job of its own, so old ones drop out.
+  writeJson(root, "test/servers.json", Object.fromEntries([[t3, servers], ...Object.entries(known)].slice(0, TESTED_SERVERS)));
 }
 
 /** The ZIP the Mac job built, after checking its name and checksum. */

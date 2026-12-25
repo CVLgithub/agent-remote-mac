@@ -10,6 +10,7 @@
 2. Gibt es ein neueres, baut und prüft [build.yml](../.github/workflows/build.yml) die App damit.
 3. Nur wenn alles gelingt: Commit auf `main` (`upstream.json`, App-Version um eine Patch-Stufe höher,
    `test/servers.json`), Git-Tag und GitHub-Release mit ZIP und `.sha256`.
+   In `test/servers.json` stehen die Server-Versionen, mit denen jedes Release getestet wird, höchstens die vier neuesten.
 4. Scheitert etwas, legt er ein Issue an. Es gibt nur eines pro T3-Version. Diese Version baut er erst wieder, wenn sich
    `main` geändert hat.
 
