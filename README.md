@@ -15,6 +15,138 @@ Das offizielle T3 Code gibt es nur bei T3 Tools: [t3.codes](https://t3.codes) un
 
 Agent Remote bringt die Oberfläche von T3 Code auf macOS Catalina 10.15 (Intel) und verbindet sich mit eigenen T3-Code-Servern. Die Oberfläche stammt aus [pingdotgg/t3code](https://github.com/pingdotgg/t3code) und wird beim Bauen mit [kleinen Anpassungen](web/patches) versehen. Die Mac-Hülle darum herum ist eigener Code. Welche Version von T3 Code verwendet wird, steht in [upstream.json](upstream.json).
 
+Die App ist ein **reiner Client**. Agenten, Terminals und Dateien laufen auf deinen anderen Rechnern. Auf dem Mac selbst läuft kein T3-Server. Du brauchst also mindestens einen Rechner mit T3 Code.
+
+Noch nicht auf einem echten Mac mit Catalina getestet. Der automatische Starttest läuft unter Linux und auf einem Intel-Mac mit neuerem macOS.
+
+![Chat, Terminal und Dateien, verbunden mit zwei Rechnern](docs/bilder/uebersicht.png)
+
+*Alle Bilder stammen aus einem Test unter Linux mit erfundenen Daten.*
+
+## Was die App kann
+
+- Threads und Chat
+- Diffs ansehen
+- Terminal
+- Dateien ansehen
+- mehrere Rechner gleichzeitig
+
+Extras:
+
+- **Mitteilungen** mit Zahl am Dock-Symbol. Eingebaut, aber noch nicht geprüft.
+- **Spracheingabe** über das Mikrofon. Den Text erkennt dein verbundener Rechner. Noch nicht geprüft.
+- **Port-Weiterleitung:** noch nicht enthalten, sie wird gerade gebaut.
+
+![Änderungen an einer Datei als Diff](docs/bilder/diff.png)
+
+## Was die App nicht kann
+
+- selbst Agenten ausführen oder Projekte auf dem Mac öffnen
+- T3 Connect und Anmeldung mit Konto
+- eingebaute Browser-Vorschau
+- Threads in eigene Fenster ziehen und Bildschirmfotos aufnehmen
+- sich selbst aktualisieren
+
+## Download
+
+Unter [Releases](https://github.com/CVLgithub/agent-remote-mac/releases) die Datei `Agent-Remote-…-macos10.15-x64.zip` laden. Sie ist für Intel-Macs mit macOS 10.15 oder neuer gebaut.
+
+Prüfsumme prüfen. Dazu die `.sha256`-Datei in denselben Ordner laden und im Terminal eingeben:
+
+```sh
+cd ~/Downloads
+shasum -a 256 -c Agent-Remote-*.zip.sha256
+```
+
+Es muss `OK` erscheinen. Sonst die Datei nicht öffnen.
+
+## Erster Start
+
+Die App hat keine Signatur von Apple, weil es kein Entwicklerkonto gibt. Catalina blockiert sie deshalb beim ersten Start.
+
+1. ZIP öffnen und „Agent Remote“ in den Ordner „Programme“ ziehen.
+2. **Rechtsklick** auf die App → **Öffnen** → im Fenster noch einmal **Öffnen**.
+3. Geht das nicht: **Systemeinstellungen** → **Sicherheit & Datenschutz** → **Allgemein** → **Dennoch öffnen**.
+
+Danach startet sie wie jede andere App.
+
+## Rechner koppeln
+
+1. Auf dem Rechner mit T3 Code im Terminal `t3 pair` eingeben. Es erscheint ein Link.
+2. In der App auf **Kopplungslink hinzufügen** klicken. Oder: **Einstellungen** → **Umgebungen** → **Umgebung hinzufügen**.
+3. Den Link einfügen.
+
+- Der Link gilt **5 Minuten** und nur einmal.
+- Jeden Rechner nur **einmal** koppeln.
+- Ist ein Rechner auf mehreren Wegen erreichbar (Heimnetz und Tailscale), trägst du den zweiten Weg beim selben Rechner unter **Routen** → **Route hinzufügen** ein. Die App wechselt dann zwischen den Wegen.
+
+![Zwei gekoppelte Rechner](docs/bilder/rechner.png)
+
+## Welche Server passen
+
+Geprüft sind diese Versionen von T3 Code:
+
+- 0.1.17
+- 0.1.16-nightly.20261212.6106
+
+App und Server müssen dieselbe Protokollversion sprechen. Passt ein Server nicht, zeigt die App das bei diesem Rechner an. Die anderen Rechner funktionieren weiter. Welche T3-Version in der App steckt, steht in [upstream.json](upstream.json) und im Namen des ZIPs.
+
+## Updates
+
+Updates sind halb automatisch.
+
+1. Im Menü **Agent Remote** → **Neue Version suchen …** öffnet die Releases-Seite.
+2. Neues ZIP laden.
+3. Die alte App beenden und durch die neue ersetzen.
+
+Die neue Version hat eine neue Ad-hoc-Signatur. Deshalb fragt macOS vielleicht wieder nach dem Schlüsselbund. Dann **Immer erlauben** wählen. Vielleicht ist auch wieder Rechtsklick → **Öffnen** nötig.
+
+## Bekannte Lücken
+
+- Nicht auf echtem Catalina getestet.
+- Mitteilungen und Spracheingabe sind ungeprüft.
+- Die Port-Weiterleitung fehlt noch.
+- Die PDF-Vorschau kann fehlschlagen.
+
+## Risiko: alte Electron-Version
+
+Die App nutzt Electron **32.3.3** mit Chromium 128. Das ist die letzte Version für macOS 10.15. Sie bekommt seit **März 2025 keine Sicherheitsupdates** mehr. Bekannte Lücken in Chromium bleiben also offen.
+
+Was die App dagegen tut:
+
+- Sie zeigt nur ihre eigenen, mitgelieferten Seiten. Fremde Webseiten lädt sie nicht.
+- Links öffnen in deinem Browser.
+- Die Oberfläche läuft in einer Sandbox ohne Zugriff auf Node.
+- Zugangsdaten liegen verschlüsselt, der Schlüssel im macOS-Schlüsselbund.
+
+Trotzdem zeigt die App Texte und Dateien von deinen Rechnern an. **Kopple sie nur mit eigenen Rechnern.**
+
+## Entwicklung
+
+Du brauchst Node 26 und pnpm 12.
+
+```sh
+npm ci
+npm test              # schnelle Tests
+npm run typecheck
+npm run build:app     # Hauptprozess
+npm run build:web     # holt T3 Code und baut die Oberfläche
+```
+
+Das Mac-Paket entsteht mit `bash scripts/package-mac.sh`. Unterschreiben und zippen geht nur auf einem Mac. Der Starttest steht in [test/e2e/run.mjs](test/e2e/run.mjs), so wie ihn [build.yml](.github/workflows/build.yml) aufruft. Aufbau und Entscheidungen stehen in [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md).
+
+## Neue T3-Versionen
+
+Ein Workflow sucht täglich nach einem neuen stabilen Release von T3 Code. Er baut und prüft die App damit. Nur wenn alles klappt, veröffentlicht er ein neues Release. Sonst legt er hier ein Issue an.
+
+GitHub schaltet geplante Workflows ab, wenn ein öffentliches Repo **60 Tage** ohne Aktivität ist. Der Workflow versucht das zu verhindern, sicher ist das nicht. Wieder einschalten:
+
+```sh
+gh workflow enable update.yml
+```
+
+Mehr dazu, auch zum Testen und zu Releases von Hand: [docs/UPDATES.md](docs/UPDATES.md).
+
 ## Lizenz und Marken
 
 - Der eigene Code steht unter der [MIT-Lizenz](LICENSE).

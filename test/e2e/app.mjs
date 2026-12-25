@@ -66,7 +66,11 @@ export async function startApp({ command, root, userData, language = "en", env =
   const linux = process.platform === "linux";
   if (linux && !process.env.DISPLAY) throw new Error("Set DISPLAY to an X server, for example a private Xvfb.");
   const flags = linux ? ["--ozone-platform=x11", "--no-sandbox", ...(process.env.AGENT_REMOTE_GPU_FLAGS?.split(" ") ?? ["--disable-gpu"]), "--password-store=basic"] : [];
-  if (process.platform === "darwin") flags.push("-AppleLanguages", `(${language})`);
+  if (process.platform === "darwin") {
+    flags.push("-AppleLanguages", `(${language})`);
+    // Nobody brings the window to the front on a test machine, and macOS stops drawing covered windows.
+    flags.push("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-features=MacWebContentsOcclusion");
+  }
   const [file, ...args] = command;
   const child = spawn(file, [...flags, ...(inspect ? [`--inspect${beforeStart ? "-brk" : ""}=127.0.0.1:${mainPort}`] : []), `--remote-debugging-port=${port}`, ...args], {
     env: {
