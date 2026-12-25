@@ -1,5 +1,22 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<img src="build-resources/icon.svg" width="64" height="64" alt="">
 
-# agent-remote-mac
+# Agent Remote (inoffiziell)
 
-Created in [T3 Code](https://t3.codes).
+> [!CAUTION]
+> **Dies ist kein offizielles T3-Projekt.**
+> Agent Remote ist ein privates Hobbyprojekt. Es ist nicht mit T3 Tools, Inc. verbunden und wird von dort weder unterstützt noch empfohlen oder gepflegt.
+> Fehler und Fragen zu dieser App bitte nur [hier im Repo](https://github.com/CVLgithub/agent-remote-mac/issues) melden, nicht bei T3 Tools.
+>
+> **This is not an official T3 project.**
+> Agent Remote is an unofficial hobby project. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+> Please report problems with this app [in this repository](https://github.com/CVLgithub/agent-remote-mac/issues) only, not to T3 Tools.
+
+Das offizielle T3 Code gibt es nur bei T3 Tools: [t3.codes](https://t3.codes) und [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code).
+
+Agent Remote ist ein Desktop-Client für macOS Catalina 10.15 (Intel), der sich mit eigenen T3-Code-Servern verbindet.
+
+## Lizenz und Marken
+
+- Der eigene Code steht unter der [MIT-Lizenz](LICENSE).
+- Die Oberfläche basiert auf dem Quellcode von T3 Code, Copyright (c) 2026 T3 Tools Inc., ebenfalls unter der [MIT-Lizenz](LICENSES/T3-Code-MIT.txt).
+- „T3 Code“ und „T3 Tools“ sind Marken von T3 Tools, Inc. Die Namen stehen hier nur, um Herkunft und Kompatibilität zu beschreiben. Name und Icon von Agent Remote sind eigene, Logos von T3 werden nicht verwendet.
