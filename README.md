@@ -106,7 +106,6 @@ Die neue Version hat eine neue Ad-hoc-Signatur. Deshalb fragt macOS vielleicht w
 - Nicht auf echtem Catalina getestet.
 - Mitteilungen und Spracheingabe sind ungeprüft.
 - Die Port-Weiterleitung fehlt noch.
-- Die PDF-Vorschau kann fehlschlagen.
 
 ## Risiko: alte Electron-Version
 

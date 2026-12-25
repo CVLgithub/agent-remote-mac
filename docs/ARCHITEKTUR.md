@@ -124,6 +124,8 @@ Jede Datei in `test/e2e` startet, was sie braucht, und läuft für sich. Alle ne
 `storage.mjs` und einzelne Schritte der anderen greifen über `--inspect` in den Hauptprozess ein. Das geht nur mit einem
 bloßen Electron und `dist/app`, denn im Paket ist `--inspect` abgeschaltet. Dort überspringen sie diese Schritte.
 
+`test/e2e/topics.sh` führt alle außer `run.mjs` aus, je zwei gleichzeitig.
+
 ## Paket und CI
 
 `scripts/package.mjs` setzt aus dem fertigen Electron, `dist/app` und `dist/web` die App zusammen: App-Code in
