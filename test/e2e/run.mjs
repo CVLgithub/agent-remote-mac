@@ -46,6 +46,27 @@ const button = (name) => app.page.getByRole("button", { name }).first();
 const title = (server) => `Begrüßung anpassen (${server.name})`;
 const settings = (page) => app.page.evaluate((hash) => void (location.hash = hash), `#/settings/${page}`);
 
+/**
+ * Clicks a thread in the sidebar until it is open. The UI ignores clicks on a row for half a second after the list was
+ * sorted anew, and right after the start it opens an empty draft by itself.
+ */
+async function openThread(server) {
+  const heading = app.page.getByRole("main").getByText(title(server)).first();
+  await until(`${title(server)} to open`, async () => {
+    await app.page.getByText(title(server)).first().click({ noWaitAfter: true, timeout: 4_000 });
+    await heading.waitFor({ timeout: 3_000 });
+    await app.page.waitForTimeout(300);
+    return heading.isVisible();
+  }, 30_000);
+}
+
+async function cleanUp() {
+  await Promise.all([app?.stop(), ...servers.filter(Boolean).map((server) => server.stop())]);
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+// Whoever stops the test, for example a time limit, must not leave servers behind.
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(1)));
+
 async function step(name, run) {
   await run();
   log(`ok  ${name}`);
@@ -108,7 +129,7 @@ try {
   for (const [index, server] of servers.entries()) {
     const shot = (name) => picture(`${index + 3}-${server.version}-${name}`);
     await step(`${server.version}: thread`, async () => {
-      await app.page.getByText(title(server)).first().click();
+      await openThread(server);
       await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
       await shot("thread");
     });
@@ -166,7 +187,7 @@ try {
   await step("reconnects after a restart, in the system's language", async () => {
     await app.stop({ keepProfile: true });
     await open({ language: "de" });
-    for (const server of servers) await app.page.getByText(title(server)).first().click();
+    for (const server of servers) await openThread(server);
     await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     await app.page.getByText("Erledigt", { exact: true }).first().waitFor();
     await picture("08-deutsch");
@@ -175,7 +196,7 @@ try {
   await step("keeps working while one computer is gone", async () => {
     await servers[0].stop();
     if (servers.length > 1) {
-      await app.page.getByText(title(servers[1])).first().click();
+      await openThread(servers[1]);
       await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     }
     await picture("09-ein-rechner-weg");
@@ -189,8 +210,7 @@ try {
     writeFileSync(join(out, "failure.txt"), `${error.stack}\n\n${app.problems.join("\n")}\n`);
   }
 } finally {
-  await Promise.all([app?.stop(), ...servers.filter(Boolean).map((server) => server.stop())]);
-  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await cleanUp();
 }
 log(failure ? "FAILED" : "all good");
 process.exit(failure ? 1 : 0);
