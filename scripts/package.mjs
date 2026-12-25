@@ -40,21 +40,6 @@ export async function packAsar(destination) {
   }
 }
 
-/** The archive is checked against the hash pinned in the npm package of the same version. */
-async function electronArchive() {
-  const electron = manifest.devDependencies.electron;
-  const archive = `electron-v${electron}-darwin-x64.zip`;
-  const cache = process.env.ELECTRON_CACHE ?? join(root, "build/electron");
-  const file = join(cache, archive);
-  const expected = require("electron/checksums.json")[archive];
-  if ((await sha256(file).catch(() => null)) !== expected) {
-    await mkdir(cache, { recursive: true });
-    run("curl", "-fsSL", "--retry", "3", "-o", file, `https://github.com/electron/electron/releases/download/v${electron}/${archive}`);
-    if ((await sha256(file)) !== expected) throw new Error(`Checksum of ${archive} is wrong.`);
-  }
-  return file;
-}
-
 async function editPlist(file, edit) {
   const plist = parsePlist(await readFile(file, "utf8"));
   edit(plist);
@@ -66,9 +51,9 @@ async function packageDarwin() {
   const app = join(out, `${NAME}.app`);
   const unpacked = join(out, "electron");
   const mac = process.platform === "darwin";
-  const archive = await electronArchive();
-  await rm(app, { recursive: true, force: true });
-  await rm(unpacked, { recursive: true, force: true });
+  // Downloads and verifies the archive against the hash pinned in the npm package.
+  const archive = execFileSync("bash", [join(root, "scripts/fetch-electron.sh"), "darwin-x64"], { encoding: "utf8" }).trim();
+  await rm(out, { recursive: true, force: true });
   await mkdir(unpacked, { recursive: true });
   // Both keep the symlinks inside the frameworks.
   if (mac) run("ditto", "-x", "-k", archive, unpacked);
