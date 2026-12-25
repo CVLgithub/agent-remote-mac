@@ -1,7 +1,8 @@
 // A TCP forwarder on a loopback address. It stands in for one network path to a server and can be cut and restored.
 import { connect, createServer } from "node:net";
 
-export async function startForwarder({ target, host = "127.0.0.1", port = 0 }) {
+/** `rewrite` may change the first bytes of a connection on their way to the server, for example the request line. */
+export async function startForwarder({ target, host = "127.0.0.1", port = 0, rewrite = (head) => head }) {
   const sockets = new Set();
   let attempts = 0;
   let refusing = false;
@@ -16,8 +17,9 @@ export async function startForwarder({ target, host = "127.0.0.1", port = 0 }) {
           socket.setNoDelay(true);
           socket.on("error", () => other.destroy());
           socket.on("close", () => (sockets.delete(socket), other.destroy()));
-          socket.pipe(other);
         }
+        client.once("data", (head) => (upstream.write(rewrite(head)), client.pipe(upstream)));
+        upstream.pipe(client);
       });
       server.once("error", reject);
       server.listen(listenPort, host, () => resolve(server));

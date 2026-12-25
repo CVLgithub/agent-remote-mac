@@ -32,7 +32,7 @@ export const gruss = (name = "Welt") => \`Hallo, \${name}!\`;
 const cwds = new Map();
 let sessions = 0;
 
-async function prompt(sessionId, turn) {
+async function prompt(sessionId, turn, text) {
   const cwd = cwds.get(sessionId) ?? process.cwd();
   const toolCallId = `${sessionId}-edit-${turn}`;
   const file = join(cwd, "gruss.js");
@@ -43,7 +43,9 @@ async function prompt(sessionId, turn) {
   writeFileSync(file, 'export const gruss = (name = "Welt") => `Hallo, ${name}!`;\n');
   appendFileSync(join(cwd, "NOTIZEN.md"), `- Runde ${turn}: Begrüßung mit Namen\n`);
   update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
-  for (const part of REPLY.split(/(?<= )/)) {
+  // A link in the question comes back as one in the answer, as when an agent reports its dev server.
+  const link = text.match(/http:\/\/localhost:\d+\S*/)?.[0];
+  for (const part of (link ? `${REPLY}\nVorschau: ${link}\n` : REPLY).split(/(?<= )/)) {
     update(sessionId, {
       sessionUpdate: "agent_message_chunk", messageId: `${sessionId}-m${turn}`, content: { type: "text", text: part },
     });
@@ -85,7 +87,7 @@ async function handle({ id, method, params = {} }) {
     case "session/prompt": {
       const turn = (turns.get(sessionId) ?? 0) + 1;
       turns.set(sessionId, turn);
-      return reply(await prompt(sessionId, turn));
+      return reply(await prompt(sessionId, turn, (params.prompt ?? []).map(({ text = "" }) => text).join(" ")));
     }
     default:
       if (id !== undefined) reply({});
