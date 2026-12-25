@@ -51,8 +51,15 @@ async function attachMain(port) {
   };
 }
 
-/** `beforeStart` runs in the main process before the app's own code, for example to answer a native dialog. */
-export async function startApp({ command, root, userData, language = "en", env = {}, beforeStart }) {
+/** A picture for a failed test. It ends up in public CI artifacts, so pairing links typed into fields stay out. */
+export const failurePicture = (page, path) =>
+  page.screenshot({ path, timeout: 5_000, style: "input, textarea { visibility: hidden !important }" }).catch(() => undefined);
+
+/**
+ * `inspect` allows `inMain`, and `beforeStart` runs in the main process before the app's own code, for example to
+ * answer a native dialog. Both need a bare Electron with dist/app: the packaged app ignores --inspect on purpose.
+ */
+export async function startApp({ command, root, userData, language = "en", env = {}, beforeStart, inspect = Boolean(beforeStart) }) {
   const profile = userData ?? mkdtempSync(join(root, "app-"));
   const [port, mainPort] = [await freePort(), await freePort()];
   // Electron 32 crashes when it opens a window on the headless platform, so Linux needs a (virtual) X display.
@@ -61,7 +68,7 @@ export async function startApp({ command, root, userData, language = "en", env =
   const flags = linux ? ["--ozone-platform=x11", "--no-sandbox", ...(process.env.AGENT_REMOTE_GPU_FLAGS?.split(" ") ?? ["--disable-gpu"]), "--password-store=basic"] : [];
   if (process.platform === "darwin") flags.push("-AppleLanguages", `(${language})`);
   const [file, ...args] = command;
-  const child = spawn(file, [...flags, `--inspect${beforeStart ? "-brk" : ""}=127.0.0.1:${mainPort}`, `--remote-debugging-port=${port}`, ...args], {
+  const child = spawn(file, [...flags, ...(inspect ? [`--inspect${beforeStart ? "-brk" : ""}=127.0.0.1:${mainPort}`] : []), `--remote-debugging-port=${port}`, ...args], {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: `${language}.UTF-8`, LANGUAGE: language,
       // Without the last entry Chromium waits for a session bus that test machines do not have.

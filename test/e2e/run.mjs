@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { startApp } from "./app.mjs";
+import { failurePicture, startApp } from "./app.mjs";
 import { startServer, until } from "./server.mjs";
 
 const command = JSON.parse(process.env.APP);
@@ -185,7 +185,7 @@ try {
   failure = error;
   console.error(error);
   if (app) {
-    await app.page.screenshot({ path: join(out, "failure.png") }).catch(() => undefined);
+    await failurePicture(app.page, join(out, "failure.png"));
     writeFileSync(join(out, "failure.txt"), `${error.stack}\n\n${app.problems.join("\n")}\n`);
   }
 } finally {

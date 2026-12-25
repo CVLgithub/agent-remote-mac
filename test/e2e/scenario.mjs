@@ -3,7 +3,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { startApp } from "./app.mjs";
+import { redact } from "../../scripts/redact.mjs";
+import { failurePicture, startApp } from "./app.mjs";
 import { startServer } from "./server.mjs";
 
 export async function scenario(run) {
@@ -21,6 +22,8 @@ export async function scenario(run) {
   let failure;
   const context = {
     root, out, log,
+    /** Whether the app lets a test into its main process. The packaged one does not. */
+    bare: command.length > 1,
     /** Runs when the test ends, also after a failure. */
     defer: (cleanup) => void cleanups.push(cleanup),
     step: async (title, body) => {
@@ -50,10 +53,10 @@ export async function scenario(run) {
     await run(context);
   } catch (error) {
     failure = error;
-    console.error(error);
+    console.error(redact(String(error.stack)));
     for (const [index, app] of [...apps].entries()) {
-      await app.page.screenshot({ path: join(out, `${name}-failure-${index}.png`), timeout: 5_000 }).catch(() => undefined);
-      writeFileSync(join(out, `${name}-failure-${index}.txt`), `${error.stack}\n\n${app.problems.join("\n")}\n`);
+      await failurePicture(app.page, join(out, `${name}-failure-${index}.png`));
+      writeFileSync(join(out, `${name}-failure-${index}.txt`), redact(`${error.stack}\n\n${app.problems.join("\n")}\n`));
     }
   } finally {
     await Promise.allSettled([...apps].map((app) => app.stop()));
