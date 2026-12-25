@@ -17,7 +17,7 @@ Agent Remote bringt die Oberfläche von T3 Code auf macOS Catalina 10.15 (Intel)
 
 Die App ist ein **reiner Client**. Agenten, Terminals und Dateien laufen auf deinen anderen Rechnern. Auf dem Mac selbst läuft kein T3-Server. Du brauchst also mindestens einen Rechner mit T3 Code.
 
-Noch nicht auf einem echten Mac mit Catalina getestet. Der automatische Starttest läuft unter Linux. Der Intel-Mac, auf dem die App gebaut wird, hat ein neueres macOS.
+Noch nicht auf einem echten Mac mit Catalina getestet. Der automatische Starttest läuft unter Linux und auf einem Intel-Mac mit neuerem macOS.
 
 ![Chat, Terminal und Dateien, verbunden mit zwei Rechnern](docs/bilder/uebersicht.png)
 
@@ -49,7 +49,7 @@ Extras:
 
 ## Download
 
-Unter [Releases](https://github.com/CVLgithub/agent-remote-mac/releases) die Datei `Agent-Remote-…-macos10.15-x64.zip` laden. Sie läuft auf Intel-Macs mit macOS 10.15 oder neuer.
+Unter [Releases](https://github.com/CVLgithub/agent-remote-mac/releases) die Datei `Agent-Remote-…-macos10.15-x64.zip` laden. Sie ist für Intel-Macs mit macOS 10.15 oder neuer gebaut.
 
 Prüfsumme prüfen. Dazu die `.sha256`-Datei in denselben Ordner laden und im Terminal eingeben:
 
