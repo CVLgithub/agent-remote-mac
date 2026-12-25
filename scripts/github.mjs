@@ -1,7 +1,19 @@
 // The few calls of GitHub's REST API the workflows need. fetch can be replaced in tests.
-export function github({ repository, token, fetch = globalThis.fetch, base = "https://api.github.com" }) {
+export function github({ repository, token, fetch = globalThis.fetch, base = "https://api.github.com", waitMs = 5_000 }) {
+  /** Reads again when GitHub stumbles. Writes go out once only: a lost answer does not mean that nothing happened. */
+  async function send(url, options) {
+    for (let attempt = 1; ; attempt++) {
+      const last = options.method !== "GET" || attempt === 3;
+      const response = await fetch(url, options).catch((error) => {
+        if (last) throw error;
+      });
+      if (response && (last || response.status < 500)) return response;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+
   async function request(path, { method = "GET", body, repo = repository, allow = [], text = false } = {}) {
-    const response = await fetch(`${base}/repos/${repo}${path}`, {
+    const response = await send(`${base}/repos/${repo}${path}`, {
       method,
       headers: {
         accept: "application/vnd.github+json",

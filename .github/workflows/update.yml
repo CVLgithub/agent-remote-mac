@@ -174,7 +174,7 @@ jobs:
     needs: [plan, build, preview, publish]
     if: >-
       !cancelled() && needs.plan.outputs.report == 'true' &&
-      (needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
+      (needs.plan.result == 'failure' || needs.build.result == 'failure' || needs.build.result == 'cancelled' ||
        needs.publish.result == 'failure' || needs.publish.result == 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -194,5 +194,6 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
           MAIN: ${{ needs.plan.outputs.main }}
           TEST: ${{ needs.plan.outputs.test }}
+          PLAN: ${{ needs.plan.result }}
           RUN_ID: ${{ github.run_id }}
         run: node scripts/update.mjs report

@@ -107,22 +107,26 @@ export function logExcerpt(log, limit = 30) {
     .join("\n");
 }
 
-export function failureIssue({ tag, main, test, runUrl, jobs }) {
+export function failureIssue({ tag, main, test, planned = true, runUrl, jobs }) {
   const failed = jobs.map(({ name, steps, excerpt }) =>
     [`### ${name}`, `Schritt: ${steps.join(", ") || "unbekannt"}`, "", "~~~~text", excerpt || "(kein Log)", "~~~~"].join("\n"),
   );
   return {
-    title: `${test ? "[Test] " : ""}Update auf T3 Code ${tag} fehlgeschlagen`,
+    title: `${test ? "[Test] " : ""}${planned ? `Update auf T3 Code ${tag}` : "Suche nach einer neuen T3-Version"} fehlgeschlagen`,
     body: [
       marker({ tag, main, test }),
       test ? "Dieser Fehler stammt aus einem Testlauf.\n" : "",
-      `Das Update auf T3 Code ${tag} ist nicht durchgelaufen. Commit auf main: ${main.slice(0, 12)}.`,
+      planned
+        ? `Das Update auf T3 Code ${tag} ist nicht durchgelaufen. Commit auf main: ${main.slice(0, 12)}.`
+        : `Der Workflow kam nicht bis zum Bauen. Zuletzt ging es um T3 Code ${tag}.`,
       "",
       `[Lauf mit dem vollständigen Log](${runUrl})`,
       "",
       ...failed,
       "",
-      "Der Workflow baut diese Version erst wieder, wenn sich main ändert. Gelingt es, wird dieses Issue geschlossen.",
+      planned
+        ? "Der Workflow baut diese Version erst wieder, wenn sich main ändert. Gelingt es, wird dieses Issue geschlossen."
+        : "Der Workflow versucht es jeden Tag wieder. Nach dem nächsten gelungenen Update schließt er dieses Issue.",
       "Von Hand neu starten: `gh workflow run update.yml -f mode=release -f force=true`.",
     ].join("\n"),
   };

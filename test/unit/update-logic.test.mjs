@@ -98,7 +98,7 @@ test("the release text starts with the disclaimer and mentions nobody", () => {
     repository: "example/agent-remote-mac", note: "Testlauf.",
   });
   assert.equal(text.split("\n")[0], DISCLAIMER);
-  for (const part of ["0.1.18", "32.3.3", "c".repeat(64), "t3 pair", "https://github.com/example/agent-remote-mac#readme"]) {
+  for (const part of ["0.1.18", "32.3.3", "c".repeat(64), "t3 pair", "https://github.com/example/agent-remote-mac#rechner-koppeln"]) {
     assert.ok(text.includes(part), part);
   }
   assert.ok(!text.includes("@"));

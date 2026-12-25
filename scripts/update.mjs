@@ -29,11 +29,13 @@ const writeJson = (root, file, value) => writeFileSync(join(root, file), `${JSON
 /** The issues the workflow opened, in any state. */
 const ownIssues = (api) => api.list(`/issues?state=all&creator=${encodeURIComponent(BOT)}`);
 
-export async function plan({ api, env, root, commitOf }) {
+/** `early` gets what the report about a failure needs, before the parts that can fail. */
+export async function plan({ api, env, root, commitOf, early = () => undefined }) {
   const upstream = readJson(root, "upstream.json");
   const injectFailure = env.INJECT_FAILURE === "true";
   const run = runMode({ event: env.EVENT, mode: env.MODE, injectFailure, ref: env.REF });
   const requested = env.TAG?.trim() || undefined;
+  early({ main: env.MAIN, mode: run.mode, test: run.test, report: run.report });
   if (requested && !stableParts(requested)) throw new Error(`Not a stable release tag: ${requested}`);
 
   const newest = await api.request("/releases/latest", { repo: UPSTREAM });
@@ -44,6 +46,7 @@ export async function plan({ api, env, root, commitOf }) {
   });
   const outputs = { build: decision.build, reason: decision.reason, main: env.MAIN, mode: run.mode, test: run.test, report: run.report };
   if (!decision.build) return outputs;
+  early({ tag: decision.tag });
 
   const release = await api.request(`/releases/tags/${decision.tag}`, { repo: UPSTREAM });
   if (!isStableRelease(release)) throw new Error(`${decision.tag} is not a stable release.`);
@@ -114,8 +117,21 @@ async function publishDraft({ api, run, name, prerelease }) {
   return `https://github.com/${api.repository}/releases/tag/${name}`;
 }
 
+/** Tries again when GitHub stumbles. Only for steps that may run twice. */
+async function retry(step, { attempts = 3, waitMs = 5_000 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (error) {
+      if (attempt === attempts) throw error;
+      console.log(`::warning::${error.message.split("\n")[0]} Trying again.`);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 /** Closes the failure issues this success makes obsolete. A test never closes a real one. */
-export async function closeIssues({ api, tag, test, url }) {
+async function closeIssues({ api, tag, test, url }) {
   const obsolete = failureIssues(await ownIssues(api)).filter(
     (issue) => issue.state === "open" && (!test || issue.test) && compareTags(issue.tag, tag) <= 0,
   );
@@ -123,10 +139,17 @@ export async function closeIssues({ api, tag, test, url }) {
     await api.request(`/issues/${issue.number}/comments`, { method: "POST", body: { body: `Gelungen: ${url}` } });
     await api.request(`/issues/${issue.number}`, { method: "PATCH", body: { state: "closed", state_reason: "completed" } });
   }
-  return obsolete.map((issue) => issue.number);
+  return obsolete.map((issue) => issue.number).join(", ") || "keine";
 }
 
-export async function publish({ api, env, root, run }) {
+/** The release is out by now, so an issue that stays open must not turn the run into a failure. */
+const tidyIssues = (options) =>
+  closeIssues(options).catch((error) => {
+    console.log(`::warning::The release is out, but its issues could not be closed: ${error.message}`);
+    return "nicht möglich, bitte von Hand schließen";
+  });
+
+export async function publish({ api, env, root, run, waitMs }) {
   const { TAG: tag, COMMIT: commit, APP_VERSION: app, MAIN: main, MODE: mode } = env;
   const built = builtZip(env.ARTIFACT_DIR, app, tag);
   applyUpdate(root, { tag, commit, app, servers: JSON.parse(env.SERVERS_JSON) });
@@ -143,17 +166,17 @@ export async function publish({ api, env, root, run }) {
     const name = `v${app}-test.${env.RUN_NUMBER}`;
     await draftRelease({ api, run, name, app, target: main, notes, built, prerelease: true });
     const url = await publishDraft({ api, run, name, prerelease: true });
-    const closed = await closeIssues({ api, tag, test: true, url });
-    return { summary: `## Testrelease ${name}\n\n${url}\n\nGeschlossene Test-Issues: ${closed.join(", ") || "keine"}` };
+    const closed = await tidyIssues({ api, tag, test: true, url });
+    return { summary: `## Testrelease ${name}\n\n${url}\n\nGeschlossene Test-Issues: ${closed}` };
   }
 
   const name = `v${app}`;
-  const moved = () => run("git", ["ls-remote", "origin", "refs/heads/main"]).split(/\s/)[0] !== main;
+  const remoteMain = () => run("git", ["ls-remote", "origin", "refs/heads/main"]).split(/\s/)[0];
   const superseded = {
     superseded: true,
     summary: "## Nichts veröffentlicht\n\nmain hat sich während des Laufs geändert. Die Prüfungen galten dem alten Stand. Der nächste Lauf baut neu.",
   };
-  if (moved()) return superseded;
+  if (remoteMain() !== main) return superseded;
   run("git", ["add", "upstream.json", "package.json", "package-lock.json", "test/servers.json"]);
   run("git", [
     "-c", `user.name=${BOT}`, "-c", `user.email=${BOT_EMAIL}`, "commit", "-m", `Release ${app} with T3 Code ${tag}`,
@@ -164,15 +187,19 @@ export async function publish({ api, env, root, run }) {
     // Both or neither, and never forced: a main that moved in the meantime rejects the push.
     run("git", ["push", "--atomic", "origin", "HEAD:refs/heads/main", `refs/tags/${name}`]);
   } catch (error) {
-    for (const release of (await api.list("/releases")).filter((entry) => entry.tag_name === name && entry.draft)) {
+    // The push may have arrived although its answer got lost. Then the release belongs to it and must come out.
+    const now = await retry(remoteMain, { waitMs });
+    const arrived = now === run("git", ["rev-parse", "HEAD"]).trim();
+    for (const release of (await api.list("/releases")).filter((entry) => !arrived && entry.tag_name === name && entry.draft)) {
       await api.request(`/releases/${release.id}`, { method: "DELETE" });
     }
-    if (moved()) return superseded;
-    throw error;
+    if (!arrived && now !== main) return superseded;
+    if (!arrived) throw error;
   }
-  const url = await publishDraft({ api, run, name });
-  const closed = await closeIssues({ api, tag, test: false, url });
-  return { summary: `## ${releaseTitle(app)} veröffentlicht\n\n${url}\n\nGeschlossene Issues: ${closed.join(", ") || "keine"}` };
+  // main carries the new version from here on, and the next run finds nothing left to do.
+  const url = await retry(() => publishDraft({ api, run, name }), { waitMs });
+  const closed = await tidyIssues({ api, tag, test: false, url });
+  return { summary: `## ${releaseTitle(app)} veröffentlicht\n\n${url}\n\nGeschlossene Issues: ${closed}` };
 }
 
 export async function publishTag({ api, env, root, run }) {
@@ -185,14 +212,19 @@ export async function publishTag({ api, env, root, run }) {
   }
   await draftRelease({ api, run, name, app, target: env.MAIN, notes: notesFile(root, api.repository, t3, built), built, prerelease });
   const url = await publishDraft({ api, run, name, prerelease });
-  if (!prerelease) await closeIssues({ api, tag: t3, test: false, url });
+  if (!prerelease) await tidyIssues({ api, tag: t3, test: false, url });
   return { summary: `## ${releaseTitle(app)}\n\n${url}` };
 }
 
 /** One issue per T3 Code release: opened once, later only its text is brought up to date. */
-export async function report({ api, env }) {
-  const { TAG: tag, MAIN: main, RUN_ID: runId } = env;
+export async function report({ api, env, root }) {
+  const { RUN_ID: runId } = env;
   const test = env.TEST === "true";
+  // Without a tag, not even the newest release could be found out. The pinned one marks the issue then.
+  const tag = env.TAG || readJson(root, "upstream.json").tag;
+  // Nothing was built, so nothing speaks against trying again tomorrow. Only a commit of main holds that back.
+  const planned = env.PLAN === "success";
+  const main = planned ? env.MAIN : BROKEN_COMMIT;
   const jobs = await api.list(`/actions/runs/${runId}/jobs?filter=latest`, { key: "jobs" });
   const failed = [];
   for (const job of jobs.filter((entry) => ["failure", "timed_out", "cancelled"].includes(entry.conclusion))) {
@@ -203,7 +235,7 @@ export async function report({ api, env }) {
       excerpt: log ? logExcerpt(log) : "",
     });
   }
-  const issue = failureIssue({ tag, main, test, runUrl: `https://github.com/${api.repository}/actions/runs/${runId}`, jobs: failed });
+  const issue = failureIssue({ tag, main, test, planned, runUrl: `https://github.com/${api.repository}/actions/runs/${runId}`, jobs: failed });
   const existing = failureIssues(await ownIssues(api)).find((entry) => entry.tag === tag && entry.test === test);
   if (!existing) {
     const created = await api.request("/issues", { method: "POST", body: issue });
@@ -243,7 +275,7 @@ async function main(command) {
   };
 
   if (command === "plan") {
-    const result = await plan({ api, env, root, commitOf });
+    const result = await plan({ api, env, root, commitOf, early: output });
     output(result);
     summarize({ summary: `${result.build ? `Baut ${result.tag}` : "Baut nichts"}: ${result.reason}` });
   } else if (command === "release-plan") {
@@ -254,7 +286,7 @@ async function main(command) {
     output({ "app-version": release.app });
   } else if (command === "publish") summarize(await publish({ api, env, root, run }));
   else if (command === "publish-tag") summarize(await publishTag({ api, env, root, run }));
-  else if (command === "report") summarize(await report({ api, env }));
+  else if (command === "report") summarize(await report({ api, env, root }));
   else throw new Error("Usage: node scripts/update.mjs plan | release-plan | publish | publish-tag | report");
 }
 

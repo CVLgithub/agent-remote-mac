@@ -23,13 +23,14 @@ function fake(routes) {
     if (method !== "GET") writes.push({ key, body: body && JSON.parse(body) });
     const page = Number(new URL(url).searchParams.get("page") ?? 1);
     let answer = typeof routes[key] === "function" ? routes[key]() : routes[key];
+    if (Number.isInteger(answer)) return new Response("", { status: answer });
     if (answer === undefined && method === "GET") return new Response("", { status: 404 });
     if (Array.isArray(answer) && page > 1) answer = [];
     if (typeof answer === "string") return new Response(answer);
     if (method === "DELETE") return new Response(null, { status: 204 });
     return Response.json(answer ?? { number: 99 });
   };
-  return { api: github({ repository: REPO, fetch }), writes };
+  return { api: github({ repository: REPO, fetch, waitMs: 1 }), writes };
 }
 
 /** A made-up checkout of this repository and a built ZIP. */
@@ -97,13 +98,35 @@ test("plan: force keeps the pinned commit; an injected failure builds a wrong on
   await assert.rejects(plan({ api: fake(upstreamRoutes("v0.1.17")).api, env: { ...env, TAG: "v0.1.18-nightly.1" }, root, commitOf }), /stable/);
 });
 
-/** Records git and gh; `heads` is what the remote main answers, one per question. */
-function commands({ heads = [MAIN], pushFails = false } = {}) {
+test("plan: what the report needs is out before anything can fail", async (t) => {
+  const early = async (routes) => {
+    const known = {};
+    await assert.rejects(plan({ api: fake(routes).api, env: schedule, root: checkout(t), commitOf, early: (values) => Object.assign(known, values) }));
+    return known;
+  };
+  const renamed = { ...upstreamRoutes("v0.1.18"), "GET pingdotgg/t3code/releases/tags/v0.1.18": releaseOf("v0.1.18", { assets: [] }) };
+  assert.deepEqual(await early(renamed), { main: MAIN, mode: "release", test: false, report: true, tag: "v0.1.18" });
+  assert.deepEqual(await early({ "GET pingdotgg/t3code/releases/latest": 502 }), { main: MAIN, mode: "release", test: false, report: true });
+});
+
+test("GitHub is asked again after a hiccup, but nothing is written twice", async () => {
+  let asked = 0;
+  const { api, writes } = fake({ [`GET ${REPO}/tags`]: () => (++asked < 3 ? 502 : [{ name: "v0.1.4" }]), [`POST ${REPO}/issues`]: 502 });
+  assert.equal((await api.list("/tags")).length, 1);
+  assert.equal(asked, 3);
+  await assert.rejects(api.request("/issues", { method: "POST", body: {} }), /502/);
+  assert.equal(writes.length, 1);
+});
+
+/** Records git and gh; `heads` is what the remote main answers, one per question. The local HEAD is `head`. */
+function commands({ heads = [MAIN], head = "e".repeat(40), pushFails = false, editFails = 0 } = {}) {
   const log = [];
   const run = (file, args) => {
     log.push(`${file} ${args.join(" ")}`);
     if (args[0] === "ls-remote") return args[2] === "refs/heads/main" ? `${heads.length > 1 ? heads.shift() : heads[0]}\trefs/heads/main\n` : "";
     if (args.includes("push") && pushFails) throw new Error("rejected");
+    if (args[0] === "rev-parse") return `${head}\n`;
+    if (args[1] === "edit" && editFails-- > 0) throw new Error("HTTP 502");
     return "";
   };
   return { run, log, did: (pattern) => log.filter((line) => pattern.test(line)) };
@@ -163,6 +186,20 @@ test("publish: nothing when main moved, before or during the push", async (t) =>
   );
 });
 
+test("publish: a release whose push arrived comes out, whatever stumbles after that", async (t) => {
+  const pushed = "e".repeat(40);
+  const draft = { id: 7, tag_name: "v0.1.1", draft: true };
+  let created = false;
+  const { api, writes } = fake({ [`GET ${REPO}/releases`]: () => (created ? [draft] : []), [`GET ${REPO}/issues`]: 502 });
+  const git = commands({ heads: [MAIN, pushed], head: pushed, pushFails: true, editFails: 2 });
+  const run = (file, args) => ((created ||= args[1] === "create"), git.run(file, args));
+  const root = checkout(t);
+  const { summary } = await publish({ api, env: publishEnv(root, "release"), root, run, waitMs: 1 });
+  assert.match(summary, /0\.1\.1 veröffentlicht[^]*von Hand schließen/);
+  assert.equal(git.did(/release edit/).length, 3);
+  assert.deepEqual(writes, []);
+});
+
 test("publish: a test release is a prerelease and leaves main alone", async (t) => {
   const root = checkout(t);
   const { api, writes } = fake(releaseRoutes);
@@ -210,7 +247,7 @@ const failedRun = (issues) => ({
   [`GET ${REPO}/actions/jobs/1/logs`]: "##[error]Process completed with exit code 1.",
   [`GET ${REPO}/issues`]: issues,
 });
-const reportEnv = { TAG: "v0.1.18", MAIN, RUN_ID: "5", TEST: "false" };
+const reportEnv = { TAG: "v0.1.18", MAIN, RUN_ID: "5", TEST: "false", PLAN: "success" };
 test("report: one issue per release, never a second one or a comment", async () => {
   const first = fake(failedRun([]));
   await report({ api: first.api, env: reportEnv });
@@ -222,4 +259,17 @@ test("report: one issue per release, never a second one or a comment", async () 
   await report({ api: again.api, env: reportEnv });
   assert.deepEqual(again.writes.map((w) => w.key), [`PATCH ${REPO}/issues/3`]);
   assert.ok(again.writes[0].body.body.includes(marker({ tag: "v0.1.18", main: MAIN })));
+});
+
+test("report: a search that failed is reported too, and is tried again the next day", async (t) => {
+  const root = checkout(t);
+  for (const [tag, named] of [["v0.1.18", "v0.1.18"], ["", "v0.1.17"]]) {
+    const { api, writes } = fake(failedRun([]));
+    await report({ api, env: { ...reportEnv, TAG: tag, PLAN: "failure" }, root });
+    const { title, body } = writes[0].body;
+    assert.equal(title, "Suche nach einer neuen T3-Version fehlgeschlagen");
+    assert.ok(body.includes(marker({ tag: named, main: ZEROS })), body);
+    const issue = { number: 3, state: "open", user: { login: BOT }, body };
+    assert.equal((await plan({ api: fake(upstreamRoutes("v0.1.18", [issue])).api, env: schedule, root, commitOf })).build, true);
+  }
 });

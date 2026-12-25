@@ -12,7 +12,8 @@
    `test/servers.json`), Git-Tag und GitHub-Release mit ZIP und `.sha256`.
    In `test/servers.json` stehen die Server-Versionen, mit denen jedes Release getestet wird, höchstens die vier neuesten.
 4. Scheitert etwas, legt er ein Issue an. Es gibt nur eines pro T3-Version. Diese Version baut er erst wieder, wenn sich
-   `main` geändert hat.
+   `main` geändert hat. Scheitert schon die Suche nach dem Release, gibt es auch ein Issue, der Workflow versucht es dann
+   aber jeden Tag wieder.
 
 Ändert sich `main` während eines Laufs, wird nichts veröffentlicht. Der nächste Lauf baut neu. Es gibt keinen Force-Push.
 
@@ -58,7 +59,7 @@ gh release delete v0.1.1-test.<N> --cleanup-tag --yes
 - War es nur ein Aussetzer: `gh workflow run update.yml -f mode=release -f force=true`.
 - Spricht die neue T3-Version ein neues Protokoll, scheitert der Starttest mit den alten Servern. Dann die alten Einträge
   in `test/servers.json` entfernen. Die neue App passt dann nicht mehr zu alten Servern.
-- Scheitert erst das allerletzte Veröffentlichen, liegt der Commit schon auf `main` und das Release als Entwurf auf
+- Scheitert erst das allerletzte Veröffentlichen auch beim dritten Versuch, liegt der Commit schon auf `main` und das Release als Entwurf auf
   GitHub. Den Entwurf auf der Releases-Seite von Hand veröffentlichen.
 
 ## Release ohne neue T3-Version
