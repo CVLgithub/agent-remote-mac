@@ -132,12 +132,18 @@ await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
       dialog.showMessageBox = async (_window, { message }) => (globalThis.dialogs.push(message), { response: 0 });
     });
     for (let crash = 1; crash <= 4; crash++) {
-      await app.inMain(async ({ BrowserWindow }) => {
+      const { back, ...state } = await app.inMain(async ({ BrowserWindow }) => {
         const { webContents } = BrowserWindow.getAllWindows()[0];
-        const loaded = new Promise((resolve) => webContents.once("did-finish-load", resolve));
+        const seen = [];
+        for (const name of ["render-process-gone", "did-start-navigation", "did-navigate", "dom-ready", "did-fail-load", "did-finish-load"]) {
+          webContents.on(name, () => seen.push(name));
+        }
+        const loaded = new Promise((resolve) => webContents.once("did-finish-load", () => resolve(true)));
         webContents.forcefullyCrashRenderer();
-        await loaded;
+        const back = await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, 15_000, false))]);
+        return { back, crashed: webContents.isCrashed(), loading: webContents.isLoading(), seen };
       });
+      assert.ok(back, `crash ${crash}: the page did not come back, ${JSON.stringify(state)}`);
       const dialogs = await app.inMain(() => globalThis.dialogs);
       assert.deepEqual(dialogs, crash < 4 ? [] : ["Die Oberfläche ist mehrmals abgestürzt"], `crash ${crash}`);
     }
