@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 const big = Buffer.alloc(12 * 1024 * 1024, "Agent Remote ");
 const server = createServer((request, response) => {
   if (request.url === "/gross") return response.end(big);
+  if (request.url === "/wartet") return;
   if (request.url === "/langsam") return setTimeout(() => response.end("langsam"), 300);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<h1>Demo-Seite</h1><p>${request.headers.host}</p>`);
 });

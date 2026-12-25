@@ -184,10 +184,12 @@ await scenario(async ({ step, openServer, openApp, defer, bare, out }) => {
 
   await step("stopping closes the port and what runs through it", async () => {
     await showServers();
-    const running = assert.rejects(read(local, "/langsam"));
-    await page.waitForTimeout(100);
+    let running = true;
+    void sizeUntilClosed(local, "/wartet").catch(() => undefined).then(() => (running = false));
+    await page.waitForTimeout(500);
+    assert.ok(running);
     await button(`Stop forwarding localhost:${real}`).click();
-    await running;
+    await until("the running request to end", () => !running, 5_000);
     assert.ok(!(await reaches(local)));
     await row.getByText(/Forwarded to/).waitFor({ state: "hidden" });
   });

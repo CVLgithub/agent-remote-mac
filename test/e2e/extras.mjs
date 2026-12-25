@@ -160,10 +160,10 @@ await scenario(async ({ root, step, log, openServer, openApp, defer, bare, out }
   await step("speech is only turned into text on a paired computer", async () => {
     await openSettings(page, "voice");
     await page.getByRole("combobox", { name: "Transcribe with" }).click();
-    const choices = await page.getByRole("option").allInnerTexts();
-    assert.ok(choices.includes("Rechner Nord"));
+    const computer = page.getByRole("option", { name: "Rechner Nord", exact: true });
+    await computer.waitFor();
     assert.ok(!(await page.locator("body").innerText()).includes("On this Mac"));
-    await page.getByRole("option", { name: "Rechner Nord", exact: true }).click();
+    await computer.click();
     await page.screenshot({ path: join(out, "extras-1-voice.png") });
   });
 
