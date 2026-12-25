@@ -158,13 +158,14 @@ export function createPortForwards(
     list,
     sharesLoopback,
 
-    forward: (environmentId: string, remotePort: number): Promise<PortForward> =>
-      inOrder(async () => {
+    forward: (environmentId: string, remotePort: number): Promise<PortForward> => {
+      // Taken now and not when its turn comes: the window may be gone by then.
+      const before = closings;
+      return inOrder(async () => {
         const key = keyOf(environmentId, remotePort);
         const existing = active.get(key);
         if (existing !== undefined) return existing.forward;
         if (remotePort < 1024) throw new Error("Ports unter 1024 leitet Agent Remote nicht weiter.");
-        const before = closings;
         if (await sharesLoopback(environmentId)) {
           throw new LoopbackTunnelSameMachineError("The computer is this Mac.");
         }
@@ -176,7 +177,8 @@ export function createPortForwards(
         active.set(key, opened);
         changed(list());
         return opened.forward;
-      }),
+      });
+    },
 
     stop: (environmentId: string, remotePort: number): void => {
       const key = keyOf(environmentId, remotePort);

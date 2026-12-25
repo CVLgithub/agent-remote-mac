@@ -86,11 +86,33 @@ await scenario(async ({ step, root, bare, log, openServer, openApp, out }) => {
     assert.ok(kept("connections").some((name) => read(name) === future));
   });
 
-  await step("never writes a token or an address in plain text", async () => {
+  await step("never writes a token in plain text, nor an address into its own files", async () => {
+    const { encrypted } = JSON.parse(read("connections.json"));
+    const catalog = JSON.parse(await app.inMain(({ safeStorage }, data) => safeStorage.decryptString(Buffer.from(data, "base64")), encrypted));
+    const secrets = [];
+    JSON.stringify(catalog, (key, value) => {
+      if (typeof value === "string" && /token|secret|credential|password/i.test(key)) secrets.push(value);
+      return value;
+    });
+    assert.ok(secrets.some((secret) => secret.length >= 20), "no token in the list of computers");
+    // Chromium writes the last of its own files when the app ends.
+    await app.stop();
+    const spellings = secrets.flatMap((secret) => {
+      // Base64 depends on where the text starts. Cutting the ends off leaves what is the same everywhere.
+      const shifted = [0, 1, 2].map((shift) => Buffer.from(" ".repeat(shift) + secret).toString("base64").slice(4, -4));
+      return [Buffer.from(secret), Buffer.from(secret, "utf16le"), ...shifted.map((text) => Buffer.from(text))];
+    });
+    let checked = 0;
     for (const entry of readdirSync(userData, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile() || !/\.(json|log|txt)$/.test(entry.name)) continue;
-      assert.ok(!readFileSync(join(entry.parentPath, entry.name), "utf8").includes(`:${server.port}`), entry.name);
+      if (!entry.isFile()) continue;
+      const data = readFileSync(join(entry.parentPath, entry.name));
+      assert.ok(!spellings.some((text) => data.includes(text)), `${entry.name} holds a token`);
+      // Chromium's cache knows the address, as in any browser.
+      if (/\.(json|log|txt)$/.test(entry.name)) assert.ok(!data.includes(`:${server.port}`), entry.name);
+      checked++;
     }
+    assert.ok(checked > 20, `only ${checked} files`);
     assert.doesNotMatch(app.output(), /pair#|bearer|token=/i);
+    for (const secret of secrets) assert.ok(!app.output().includes(secret), "the output holds a token");
   });
 });

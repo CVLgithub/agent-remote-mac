@@ -7,12 +7,13 @@ import { pair, scenario, showThread } from "./scenario.mjs";
 import { until } from "./server.mjs";
 
 await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
-  // Stands for any website: it must never be asked for a page.
+  // Stands for any website: it must never be asked for anything.
   const asked = [];
   const foreign = createServer((request, response) => {
     asked.push(request.url);
     response.writeHead(200, { "content-type": "text/html", "access-control-allow-origin": "*" }).end("<h1>Fremde Seite</h1>");
   });
+  foreign.on("upgrade", (request, socket) => (asked.push(request.url), socket.destroy()));
   await new Promise((resolve) => foreign.listen(0, "127.0.0.1", resolve));
   defer(() => foreign.close());
   const website = `http://127.0.0.1:${foreign.address().port}`;
@@ -22,13 +23,23 @@ await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
     writeFileSync(
       join(server.workspace, "seite.html"),
       `<h1>Erfundene Seite</h1><p id="p">ohne Skript</p><iframe src="${website}/im-dokument"></iframe>
-       <script>p.textContent = "mit Skript"; try { open("${website}/fenster-aus-dokument") } catch {}</script>`,
+       <img src="${website}/bild"><link rel="stylesheet" href="${website}/stil"><script src="${website}/skript"></script>
+       <script>
+         p.textContent = "mit Skript";
+         try { open("${website}/fenster-aus-dokument") } catch {}
+         fetch("${website}/abruf").catch(() => {});
+         try { new WebSocket("${website.replace("http", "ws")}/socket") } catch {}
+         try { new Worker(URL.createObjectURL(new Blob(['fetch("${website}/worker").catch(() => {}); new WebSocket("${website.replace("http", "ws")}/worker-socket")']))) } catch {}
+         const inner = document.createElement("iframe");
+         inner.srcdoc = '<img src="${website}/im-rahmen"><script>fetch("${website}/abruf-im-rahmen").catch(() => {})</' + "script>";
+         document.body.append(inner);
+       </script>`,
     );
     await server.cli("project", "add", ".");
     await server.cli("thread", "start", ".", "Bitte die Begrüßung anpassen", "--provider", "demo", "--model", "codex:demo/scripted", "--title", "Begrüßung", "--wait", "--json");
     return server;
   };
-  const [server, app] = await Promise.all([prepare(), openApp({ inspect: bare })]);
+  const [server, app] = await Promise.all([prepare(), openApp({ inspect: bare, switches: ["--use-fake-device-for-media-stream"] })]);
   const { page } = app;
   if (bare) {
     // Nothing may open on the machine that runs the test.
@@ -105,6 +116,19 @@ await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
       return found;
     });
     assert.equal(inFrame, "undefined");
+  });
+
+  await step("tells frames nothing about the microphones", async () => {
+    const names = (frame) => frame.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).map((device) => device.label).filter(Boolean));
+    assert.ok((await names(page.mainFrame())).length > 0, "the app itself sees no microphone, so this proves nothing");
+    await page.evaluate((url) => {
+      const frame = document.createElement("iframe");
+      frame.allow = "microphone";
+      frame.src = url;
+      document.body.append(frame);
+    }, `${server.origin}/.well-known/t3/environment?frame`);
+    const frame = await until("the frame", () => page.frames().find((candidate) => candidate.url().endsWith("environment?frame")));
+    assert.deepEqual(await names(frame), []);
   });
 
   if (!bare) return log("--  skipped: new windows and crashes (need a bare Electron)");

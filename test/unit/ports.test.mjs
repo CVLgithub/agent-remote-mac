@@ -300,3 +300,21 @@ test("when the window is gone, every port is closed, also one that is just being
   assert.deepEqual(forwards.list(), []);
   assert.deepEqual([await connects(first), await connects(second)], [false, false]);
 });
+
+test("a forward that waited its turn does not open once the window is gone", async (t) => {
+  const local = [await freePort(), await freePort()];
+  let grant;
+  const forwards = createPortForwards(() => new Promise((resolve) => (grant = resolve)), () => undefined);
+  t.after(() => forwards.closeAll());
+  const waiting = local.map((port) => assert.rejects(forwards.forward("demo", port)));
+  while (!grant) await sleep(5);
+  const remote = await computer(t, new Map());
+  forwards.closeAll();
+  const first = grant;
+  first(remote.url);
+  while (grant === first) await sleep(5);
+  grant(remote.url);
+  await Promise.all(waiting);
+  assert.deepEqual(forwards.list(), []);
+  for (const port of local) assert.equal(await connects(port), false);
+});

@@ -56,7 +56,9 @@ export function restrictPermissions(session: Session): void {
   });
   session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
     if (!isApp(requestingOrigin) || !details.isMainFrame) return false;
-    return permission === "media" ? details.mediaType === "audio" : ALLOWED.has(permission);
+    if (permission !== "media") return ALLOWED.has(permission);
+    // For the microphone, Electron 32 passes a frame off as the page around it. Only this field names the frame.
+    return details.mediaType === "audio" && isApp(details.securityOrigin ?? "");
   });
   session.setDevicePermissionHandler(() => false);
   session.setDisplayMediaRequestHandler(null);

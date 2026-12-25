@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { Invoke } from "../../shared/channels.ts";
 import { createCatalog } from "../catalog.ts";
 import type { Feature } from "../context.ts";
-import { mayLoadInFrame } from "../frames.ts";
+import { concernsFrame, mayLoadInFrame } from "../frames.ts";
 import { serialize } from "../storage.ts";
 import { nothing, string } from "../validate.ts";
 
@@ -80,10 +80,10 @@ export const connections: Feature = ({ handle, userDataPath, window }) => {
   handle(Invoke.getConnectionCatalog, nothing, () => inOrder(catalog.read));
   handle(Invoke.setConnectionCatalog, string(MAX_CATALOG_LENGTH), (value) => inOrder(() => catalog.write(value)));
 
-  // The CSP cannot name the user's servers, so this decides which pages a frame may show: files and
-  // HTML previews from a paired computer, never a foreign website.
+  // The CSP cannot name the user's servers, so this decides what a frame may show and load: files and HTML previews
+  // from a paired computer. Nothing foreign, not even a script or picture a preview asks for: this Chromium is old.
   session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ["http://*/*", "https://*/*"], types: ["subFrame"] },
-    ({ url }, callback) => callback({ cancel: !mayLoadInFrame(url, pairedOrigins()) }),
+    { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
+    (request, callback) => callback({ cancel: concernsFrame(request) && !mayLoadInFrame(request.url, pairedOrigins()) }),
   );
 };
