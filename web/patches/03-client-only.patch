@@ -1,9 +1,27 @@
+diff --git a/apps/web/src/components/CommandPalette.tsx b/apps/web/src/components/CommandPalette.tsx
+index f673e1e0..be45246a 100644
+--- a/apps/web/src/components/CommandPalette.tsx
++++ b/apps/web/src/components/CommandPalette.tsx
+@@ -1655,7 +1655,8 @@ function OpenCommandPaletteDialog(props: {
+     });
+   }
+ 
+-  if (triageEnvironmentId !== null && canTriage) {
++  // Agent Remote: bugs of this client do not belong in T3's issue tracker.
++  if (false && triageEnvironmentId !== null && canTriage) {
+     actionItems.push({
+       kind: "action",
+       value: "action:triage",
 diff --git a/apps/web/src/components/HostedEmptyState.tsx b/apps/web/src/components/HostedEmptyState.tsx
-index 5d2ab1b7..c2be76ed 100644
+index 5d2ab1b7..e4364b1c 100644
 --- a/apps/web/src/components/HostedEmptyState.tsx
 +++ b/apps/web/src/components/HostedEmptyState.tsx
-@@ -8,7 +8,6 @@ import { type ReactNode, useState } from "react";
- import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
+@@ -5,10 +5,9 @@ import { T } from "gt-react";
+ import { CheckIcon } from "lucide-react";
+ import { type ReactNode, useState } from "react";
+ 
+-import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
++import { APP_DISPLAY_NAME } from "~/branding";
  import { hasCloudPublicConfig } from "~/cloud/publicConfig";
  import { isElectron } from "../env";
 -import { isLocalEnvironmentDisabled } from "../localEnvironment";
@@ -20,6 +38,47 @@ index 5d2ab1b7..c2be76ed 100644
  
    return (
      <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+@@ -159,14 +159,6 @@ function RunOnComputer({ command }: { readonly command: string }) {
+         <T>Run on your computer:</T>
+       </p>
+       <InstallT3Commands command={command} className="mt-2" />
+-      <a
+-        className="mt-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+-        href={DESKTOP_DOWNLOAD_URL}
+-        target="_blank"
+-        rel="noreferrer noopener"
+-      >
+-        <T>Or download the desktop app</T>
+-      </a>
+     </>
+   );
+ }
+diff --git a/apps/web/src/components/chat/OpenInPicker.logic.ts b/apps/web/src/components/chat/OpenInPicker.logic.ts
+index 8e49592e..a07ec1a3 100644
+--- a/apps/web/src/components/chat/OpenInPicker.logic.ts
++++ b/apps/web/src/components/chat/OpenInPicker.logic.ts
+@@ -16,7 +16,7 @@ export function shouldShowOpenInPicker(input: {
+   ) {
+     return true;
+   }
+-  return input.remoteOpenMode !== "local-exec";
++  return input.remoteOpenMode === "remote-links";
+ }
+ 
+ export type FileManagerAction = "open" | "reveal" | "unavailable";
+diff --git a/apps/web/src/components/files/FilePreviewPanel.tsx b/apps/web/src/components/files/FilePreviewPanel.tsx
+index 22fd9273..92117d60 100644
+--- a/apps/web/src/components/files/FilePreviewPanel.tsx
++++ b/apps/web/src/components/files/FilePreviewPanel.tsx
+@@ -1924,7 +1924,7 @@ function FilePreviewPanelContent({
+           {absolutePath &&
+           (environmentId === primaryEnvironmentId ||
+             environmentId === hostEnvironmentId ||
+-            remoteOpenState.mode !== "local-exec") ? (
++            remoteOpenState.mode === "remote-links") ? (
+             <OpenInPicker
+               environmentId={environmentId}
+               openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
 diff --git a/apps/web/src/components/settings/AddEnvironmentDialog.tsx b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
 index 2586f230..298302c5 100644
 --- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
@@ -58,6 +117,26 @@ index 67522c78..74ce5f62 100644
        <SettingsSection
          {...searchableSetting("remote-environments")}
          title={gt`Environments`}
+diff --git a/apps/web/src/components/settings/LabsSettingsPanel.tsx b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+index 1cb8ae86..d5d0d08c 100644
+--- a/apps/web/src/components/settings/LabsSettingsPanel.tsx
++++ b/apps/web/src/components/settings/LabsSettingsPanel.tsx
+@@ -124,15 +124,12 @@ function LabsSettings() {
+         <ThreadGroupTintRow />
+         <BroadcastModeRow />
+         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
+-        {/* Clerk is only mounted when this build has T3 Connect. */}
+-        {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
+         <WorkflowsRow />
+         <WorkflowSkippedRunsRow />
+         <BackgroundCompactionRow />
+         <McpGatewayRow />
+         <SimlockHostsRow />
+         <FastWorktreeCheckoutRow />
+-        <AgentFeedbackRow />
+       </SettingsSection>
+     </SettingsPageContainer>
+   );
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 7f736e26..f331422c 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -81,26 +160,42 @@ index 7f736e26..f331422c 100644
          ) : (
            <>
 diff --git a/apps/web/src/components/settings/settingsSearch.ts b/apps/web/src/components/settings/settingsSearch.ts
-index d016f029..68492219 100644
+index 2c46ca27..45b008f6 100644
 --- a/apps/web/src/components/settings/settingsSearch.ts
 +++ b/apps/web/src/components/settings/settingsSearch.ts
-@@ -1911,6 +1911,15 @@ export function filterAvailableSettingsSearchItems(
+@@ -1911,6 +1911,31 @@ export function filterAvailableSettingsSearchItems(
    );
  }
  
 +/** Agent Remote: rows this client hides. */
 +const UNAVAILABLE_SETTINGS: ReadonlySet<string> = new Set([
++  "agent-feedback",
++  "browser-auto-show-floating-preview",
++  "browser-default-appearance",
++  "browser-default-profile",
++  "browser-default-viewport",
++  "browser-default-zoom",
++  "browser-link-target",
++  "browser-profiles",
++  "browser-recording-frame-rate",
++  "browser-recording-key-presses",
++  "browser-recording-mouse-presses",
 +  "cli-command",
++  "guest-links",
 +  "local-environment",
++  "mobile-app",
 +  "quit-confirmation",
++  "t3-connect",
++  "tailscale-https",
 +  "thread-popout-windows",
 +  "update-track",
++  "welcome-page",
 +]);
 +
  /** The settings that exist on this platform and app channel. */
  export function settingsForThisPlatform(
    items: ReadonlyArray<SettingsSearchItem>,
-@@ -1919,6 +1928,8 @@ export function settingsForThisPlatform(
+@@ -1919,6 +1944,8 @@ export function settingsForThisPlatform(
    return items.filter(
      (item) =>
        (isElectron || item.desktopOnly !== true) &&
@@ -109,3 +204,30 @@ index d016f029..68492219 100644
        (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
        (!item.macOnly || isMacPlatform(platform)) &&
        (!item.windowsOnly || isWindowsPlatform(platform)),
+diff --git a/apps/web/src/components/sidebar/SidebarFolderDrop.tsx b/apps/web/src/components/sidebar/SidebarFolderDrop.tsx
+index 49bd0271..75335ab6 100644
+--- a/apps/web/src/components/sidebar/SidebarFolderDrop.tsx
++++ b/apps/web/src/components/sidebar/SidebarFolderDrop.tsx
+@@ -85,7 +85,8 @@ export function SidebarFolderDrop(props: { children: ReactNode }) {
+   };
+ 
+   const onDragOver = (event: DragEvent) => {
+-    if (!isFileDrag(event)) return;
++    // Agent Remote: folders of this Mac are not on any connected computer.
++    if (!isFileDrag(event) || bridge) return;
+     if (event.defaultPrevented) {
+       setActive(false);
+       return;
+diff --git a/apps/web/src/remoteOpen.ts b/apps/web/src/remoteOpen.ts
+index da76b2b5..7efbf9fb 100644
+--- a/apps/web/src/remoteOpen.ts
++++ b/apps/web/src/remoteOpen.ts
+@@ -89,6 +89,8 @@ export function resolveRemoteOpenState(input: {
+     return LOCAL_EXEC;
+   }
+ 
++  // Agent Remote: no editors on this Mac.
++  if (input.isDesktopRenderer) return REMOTE_UNAVAILABLE;
+   const sshTarget = firstSshTarget(input.routes);
+   if (sshTarget !== null) {
+     const { alias } = sshTarget;

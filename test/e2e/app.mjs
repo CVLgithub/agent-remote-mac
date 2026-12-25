@@ -5,16 +5,63 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { freePort, GiveUp, sleep, until } from "./server.mjs";
 
-export async function startApp({ command, root, userData, language = "en", env = {} }) {
+/** Runs code in the app's main process, for things no page can cause: sleep, native dialogs, a crash. */
+async function attachMain(port) {
+  const target = await until("the main process", async () => (await (await fetch(`http://127.0.0.1:${port}/json`)).json())[0]);
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => ((socket.onopen = resolve), (socket.onerror = reject)));
+  const answers = new Map();
+  let id = 0;
+  let paused = () => undefined;
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.method === "Debugger.paused") paused(message.params);
+    answers.get(message.id)?.(message);
+    answers.delete(message.id);
+  };
+  const call = async (method, params) => {
+    const { result, error } = await new Promise((resolve) => {
+      answers.set(++id, resolve);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    if (error) throw new Error(`${method}: ${error.message}`);
+    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+    return result.result?.value;
+  };
+  const source = (run, argument, require) => `(${run})(${require}("electron"), ${JSON.stringify(argument) ?? "undefined"})`;
+  return {
+    /** `run` gets Electron's module and one JSON argument, and cannot use anything else from the test. */
+    evaluate: (run, argument) =>
+      call("Runtime.evaluate", { expression: source(run, argument, "process.mainModule.require"), awaitPromise: true, returnByValue: true }),
+    /** For a process started with --inspect-brk: stops at the app's first line, runs `run` there and lets go. */
+    prepare: async (run) => {
+      await call("Debugger.enable");
+      await call("Debugger.setBreakpointByUrl", { urlRegex: "main\\.cjs$", lineNumber: 0 });
+      const frame = new Promise((resolve) => {
+        paused = ({ callFrames }) => {
+          if (callFrames[0].url.endsWith("main.cjs")) resolve(callFrames[0].callFrameId);
+          else void call("Debugger.resume");
+        };
+      });
+      await call("Runtime.runIfWaitingForDebugger");
+      await call("Debugger.evaluateOnCallFrame", { callFrameId: await frame, expression: source(run, undefined, "require") });
+      await call("Debugger.disable");
+    },
+    close: () => socket.close(),
+  };
+}
+
+/** `beforeStart` runs in the main process before the app's own code, for example to answer a native dialog. */
+export async function startApp({ command, root, userData, language = "en", env = {}, beforeStart }) {
   const profile = userData ?? mkdtempSync(join(root, "app-"));
-  const port = await freePort();
+  const [port, mainPort] = [await freePort(), await freePort()];
   // Electron 32 crashes when it opens a window on the headless platform, so Linux needs a (virtual) X display.
   const linux = process.platform === "linux";
   if (linux && !process.env.DISPLAY) throw new Error("Set DISPLAY to an X server, for example a private Xvfb.");
   const flags = linux ? ["--ozone-platform=x11", "--no-sandbox", ...(process.env.AGENT_REMOTE_GPU_FLAGS?.split(" ") ?? ["--disable-gpu"]), "--password-store=basic"] : [];
   if (process.platform === "darwin") flags.push("-AppleLanguages", `(${language})`);
   const [file, ...args] = command;
-  const child = spawn(file, [...flags, `--remote-debugging-port=${port}`, ...args], {
+  const child = spawn(file, [...flags, `--inspect${beforeStart ? "-brk" : ""}=127.0.0.1:${mainPort}`, `--remote-debugging-port=${port}`, ...args], {
     env: {
       PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: `${language}.UTF-8`, LANGUAGE: language,
       ...(linux ? { DISPLAY: process.env.DISPLAY } : {}),
@@ -27,13 +74,19 @@ export async function startApp({ command, root, userData, language = "en", env =
   let exited = false;
   child.once("exit", () => (exited = true));
 
+  let main;
   const stop = async ({ keepProfile = false } = {}) => {
+    main?.close();
     child.kill("SIGTERM");
     for (let i = 0; i < 50 && !exited; i++) await sleep(100);
     if (!exited) child.kill("SIGKILL");
     if (!keepProfile && !userData) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   };
   try {
+    if (beforeStart) {
+      main = await attachMain(mainPort);
+      await main.prepare(beforeStart);
+    }
     const browser = await until(
       "the app's DevTools port",
       () => {
@@ -50,7 +103,8 @@ export async function startApp({ command, root, userData, language = "en", env =
     page.on("console", (message) => {
       if (message.type() === "error") problems.push(`console: ${message.text()}`);
     });
-    return { page, browser, port, profile, problems, output: () => output, stop };
+    const inMain = async (run, argument) => (main ??= await attachMain(mainPort)).evaluate(run, argument);
+    return { page, browser, port, profile, problems, output: () => output, exited: () => exited, inMain, stop };
   } catch (error) {
     await stop();
     throw error;

@@ -1,3 +1,56 @@
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+index a30422e3..57fa4613 100644
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -397,14 +397,15 @@ function RightPanelEmptyState(props: {
+   const [highlight, setHighlight] = useState(-1);
+ 
+   const actions = [
+-    {
++    // Agent Remote: only offered when the host runs the browser.
++    ...(props.browserAvailable ? [{
+       label: msg("Browser"),
+       icon: Globe2,
+       shortcut: "B",
+       available: props.browserAvailable,
+       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.browser),
+       onClick: props.onAddBrowser,
+-    },
++    }] : []),
+     {
+       label: msg("Terminal"),
+       icon: TerminalSquare,
+@@ -1363,14 +1364,15 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
+   };
+ 
+   const addSurfaceActions = [
+-    {
++    // Agent Remote: only offered when the host runs the browser.
++    ...(props.browserAvailable ? [{
+       label: msg("Browser"),
+       icon: Globe2,
+       shortcut: "B",
+       available: props.browserAvailable,
+       disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
+       onClick: props.onAddBrowser,
+-    },
++    }] : []),
+     {
+       label: msg("Terminal"),
+       icon: TerminalSquare,
+diff --git a/apps/web/src/components/preview/PreviewPanel.tsx b/apps/web/src/components/preview/PreviewPanel.tsx
+index c1c69d94..ac8bd892 100644
+--- a/apps/web/src/components/preview/PreviewPanel.tsx
++++ b/apps/web/src/components/preview/PreviewPanel.tsx
+@@ -41,7 +41,7 @@ export function PreviewPanel({
+         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+           <p className="max-w-sm text-sm text-muted-foreground">
+             {canOperatePreview
+-              ? gt`Preview is only available in the T3 Code desktop app.`
++              ? "Dieser Rechner stellt keinen Browser bereit."
+               : gt`Pair this client again with preview access to control browser previews.`}
+           </p>
+         </div>
 diff --git a/apps/web/src/components/preview/previewBridge.ts b/apps/web/src/components/preview/previewBridge.ts
 index 984271a3..0bf871c6 100644
 --- a/apps/web/src/components/preview/previewBridge.ts
@@ -23,6 +76,31 @@ index 984271a3..0bf871c6 100644
  
  export const previewBridge = nativePreviewBridge
    ? {
+diff --git a/apps/web/src/components/settings/IntegrationsSettings.tsx b/apps/web/src/components/settings/IntegrationsSettings.tsx
+index 53caffe6..17b84bbf 100644
+--- a/apps/web/src/components/settings/IntegrationsSettings.tsx
++++ b/apps/web/src/components/settings/IntegrationsSettings.tsx
+@@ -1690,6 +1690,20 @@ export function BrowserSettingsPanel() {
+   const desktopOnly = !isElectron;
+   const desktopOnlyMessage = desktopOnly ? gt`Only available in the desktop app.` : undefined;
+ 
++  // Agent Remote: the other rows configure a browser inside the app.
++  if (isElectron) {
++    return (
++      <SettingsPageContainer>
++        <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
++          <AgentBrowserAccessSetting />
++        </SettingsSection>
++        <SettingsSection id="browser" title={gt`Browsing`}>
++          <BrowserSearchEngineSetting />
++        </SettingsSection>
++      </SettingsPageContainer>
++    );
++  }
++
+   return (
+     <SettingsPageContainer>
+       <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
 diff --git a/apps/web/src/previewStateStore.ts b/apps/web/src/previewStateStore.ts
 index 5feabd8a..7afa65dc 100644
 --- a/apps/web/src/previewStateStore.ts
@@ -38,3 +116,18 @@ index 5feabd8a..7afa65dc 100644
  }
  
  /** Releases desktop-host pages as well as local session state. */
+diff --git a/apps/web/src/shortcuts/chatRouteCommands.ts b/apps/web/src/shortcuts/chatRouteCommands.ts
+index 5df9c4bd..c7c892aa 100644
+--- a/apps/web/src/shortcuts/chatRouteCommands.ts
++++ b/apps/web/src/shortcuts/chatRouteCommands.ts
+@@ -206,8 +206,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): ()
+           toastManager.add(
+             stackedThreadToast({
+               type: "info",
+-              title: m(msg("Preview is desktop-only")),
+-              description: m(msg("Open T3 Code in the desktop app to use the in-app preview.")),
++              title: "Kein Browser verfügbar",
++              description: "Dieser Rechner stellt keinen Browser bereit.",
+             }),
+           );
+           return;
