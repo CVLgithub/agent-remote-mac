@@ -179,6 +179,7 @@ jobs:
       # With a bare Electron, because some steps reach into the main process and the package does not allow that.
       - name: Connections, versions, storage, controls and security
         if: matrix.server == fromJSON(needs.build.outputs.servers)[0]
+        timeout-minutes: 8
         env:
           SERVER: ${{ matrix.server }}
           ALLOW_API_DIGEST: ${{ inputs.allow-api-digest }}
@@ -257,6 +258,7 @@ jobs:
           SERVERS="$SERVERS" APP="[\"$PWD/out/Agent Remote.app/Contents/MacOS/Agent Remote\"]" \
             node test/e2e/run.mjs 2>&1 | node scripts/redact.mjs
       - name: Connections, versions, controls and security
+        timeout-minutes: 10
         env:
           VERSION: ${{ fromJSON(needs.build.outputs.servers)[0] }}
           ALLOW_API_DIGEST: ${{ inputs.allow-api-digest }}

@@ -19,8 +19,12 @@ async function attachMain(port) {
     answers.get(message.id)?.(message);
     answers.delete(message.id);
   };
+  // Otherwise a question to an app that just ended would wait forever.
+  const gone = { error: { message: "the app's main process is gone" } };
+  socket.onclose = () => answers.forEach((answer) => answer(gone));
   const call = async (method, params) => {
     const { result, error } = await new Promise((resolve) => {
+      if (socket.readyState !== WebSocket.OPEN) return resolve(gone);
       answers.set(++id, resolve);
       socket.send(JSON.stringify({ id, method, params }));
     });

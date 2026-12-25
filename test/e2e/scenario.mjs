@@ -7,6 +7,8 @@ import { redact } from "../../scripts/redact.mjs";
 import { failurePicture, startApp } from "./app.mjs";
 import { startServer, until } from "./server.mjs";
 
+const LIMIT_MS = 150_000;
+
 export async function scenario(run) {
   const name = basename(process.argv[1], ".mjs");
   const command = JSON.parse(process.env.APP);
@@ -59,16 +61,20 @@ export async function scenario(run) {
   };
   // Whoever stops the test, for example a time limit, must not leave servers behind.
   for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(1)));
+  let timer;
+  const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`${name} took too long.`)), LIMIT_MS)));
   try {
-    await run(context);
+    await Promise.race([run(context), limit]);
   } catch (error) {
     failure = error;
     console.error(redact(String(error.stack)));
     for (const [index, app] of [...apps].entries()) {
+      console.error(redact(`The app ${app.exited() ? "ended" : "still runs"}. Its last output:\n${app.output().slice(-3_000)}`));
       await failurePicture(app.page, join(out, `${name}-failure-${index}.png`));
       writeFileSync(join(out, `${name}-failure-${index}.txt`), redact(`${error.stack}\n\n${app.problems.join("\n")}\n`));
     }
   } finally {
+    clearTimeout(timer);
     await cleanUp();
   }
   log(failure ? "FAILED" : "all good");
