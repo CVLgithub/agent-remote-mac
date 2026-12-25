@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { redact } from "../../scripts/redact.mjs";
 import { failurePicture, startApp } from "./app.mjs";
-import { startServer } from "./server.mjs";
+import { startServer, until } from "./server.mjs";
 
 export async function scenario(run) {
   const name = basename(process.argv[1], ".mjs");
@@ -89,4 +89,18 @@ export async function pair(page, server, origin) {
   const dialog = await addComputer(page, await pairingLink(server, origin));
   await dialog.waitFor({ state: "hidden" });
   await page.getByRole("dialog").getByText(server.name).first().waitFor();
+}
+
+/**
+ * Opens a thread from the sidebar. The UI ignores clicks for half a second after it sorted the list anew, and right
+ * after a start it opens an empty draft by itself, so this clicks until the thread is there.
+ */
+export async function showThread(page, title) {
+  const row = page.getByText(title, { exact: true }).first();
+  const shown = page.getByRole("main").getByText(title, { exact: true }).first();
+  await row.waitFor({ timeout: 25_000 });
+  await until(`the thread ${title}`, async () => {
+    await row.click({ timeout: 10_000 });
+    return shown.waitFor({ timeout: 1_500 }).then(() => true, () => false);
+  }, 30_000);
 }

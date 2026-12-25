@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { failurePicture, startApp } from "./app.mjs";
+import { showThread } from "./scenario.mjs";
 import { startServer, until } from "./server.mjs";
 
 const command = JSON.parse(process.env.APP);
@@ -44,6 +45,7 @@ async function picture(name) {
 
 const button = (name) => app.page.getByRole("button", { name }).first();
 const title = (server) => `Begrüßung anpassen (${server.name})`;
+const openThread = (server) => showThread(app.page, title(server));
 const settings = (page) => app.page.evaluate((hash) => void (location.hash = hash), `#/settings/${page}`);
 
 async function step(name, run) {
@@ -108,7 +110,7 @@ try {
   for (const [index, server] of servers.entries()) {
     const shot = (name) => picture(`${index + 3}-${server.version}-${name}`);
     await step(`${server.version}: thread`, async () => {
-      await app.page.getByText(title(server)).first().click();
+      await openThread(server);
       await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
       await shot("thread");
     });
@@ -166,8 +168,7 @@ try {
   await step("reconnects after a restart, in the system's language", async () => {
     await app.stop({ keepProfile: true });
     await open({ language: "de" });
-    // The first click waits for the cold start, which takes several seconds on a busy machine.
-    for (const server of servers) await app.page.getByText(title(server)).first().click({ timeout: 25_000 });
+    for (const server of servers) await openThread(server);
     await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     await app.page.getByText("Erledigt", { exact: true }).first().waitFor();
     await picture("08-deutsch");
@@ -176,7 +177,7 @@ try {
   await step("keeps working while one computer is gone", async () => {
     await servers[0].stop();
     if (servers.length > 1) {
-      await app.page.getByText(title(servers[1])).first().click();
+      await openThread(servers[1]);
       await app.page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     }
     await picture("09-ein-rechner-weg");

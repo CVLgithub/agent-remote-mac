@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { pair, scenario } from "./scenario.mjs";
+import { pair, scenario, showThread } from "./scenario.mjs";
 import { until } from "./server.mjs";
 
 await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
@@ -76,7 +76,7 @@ await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
   });
 
   await step("shows files from a paired computer in a frame, but no foreign page", async () => {
-    await page.getByText("Begrüßung", { exact: true }).first().click();
+    await showThread(page, "Begrüßung");
     await page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     if (!(await page.getByText("Open a surface").isVisible())) await page.getByRole("button", { name: "Toggle right panel" }).first().click();
     await page.getByRole("button", { name: /^Files/ }).first().click();

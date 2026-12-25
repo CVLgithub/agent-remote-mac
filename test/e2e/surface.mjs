@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openSettings, pair, scenario } from "./scenario.mjs";
+import { openSettings, pair, scenario, showThread } from "./scenario.mjs";
 import { until } from "./server.mjs";
 
 /** A made-up one-page PDF with real text, a standard font and a coloured bar. */
@@ -70,7 +70,7 @@ await scenario(async ({ step, openServer, openApp, out }) => {
   });
 
   await step("neither a thread nor the command palette does", async () => {
-    await page.getByText("Begrüßung", { exact: true }).first().click();
+    await showThread(page, "Begrüßung");
     await page.getByText("Die Begrüßung nimmt jetzt einen Namen entgegen.").first().waitFor();
     if (!(await page.getByText("Open a surface").isVisible())) await page.getByRole("button", { name: "Toggle right panel" }).first().click();
     await page.getByText("Open a surface").waitFor();
