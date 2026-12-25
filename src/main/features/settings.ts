@@ -1,0 +1,28 @@
+import * as path from "node:path";
+import { Invoke } from "../../shared/channels.ts";
+import type { Feature } from "../context.ts";
+import { readText, serialize, writeTextAtomic } from "../storage.ts";
+import { nothing, record } from "../validate.ts";
+
+const MAX_SETTINGS_LENGTH = 4 * 1024 * 1024;
+
+/** UI preferences. They hold no credentials; the UI fills in defaults for missing keys. */
+export const settings: Feature = ({ handle, userDataPath }) => {
+  const file = path.join(userDataPath, "settings.json");
+  const inOrder = serialize();
+
+  handle(Invoke.getClientSettings, nothing, () =>
+    inOrder(async () => {
+      const raw = await readText(file);
+      return raw === null ? null : record(JSON.parse(raw));
+    }),
+  );
+
+  handle(Invoke.setClientSettings, record, (value) =>
+    inOrder(async () => {
+      const raw = JSON.stringify(value);
+      if (raw.length > MAX_SETTINGS_LENGTH) throw new Error("The settings are too large.");
+      await writeTextAtomic(file, `${raw}\n`);
+    }),
+  );
+};

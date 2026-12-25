@@ -1,0 +1,26 @@
+{
+  "name": "agent-remote-mac",
+  "productName": "Agent Remote",
+  "version": "0.1.0",
+  "description": "Inoffizieller Desktop-Client für macOS 10.15 (Intel). Nicht mit T3 Tools verbunden.",
+  "private": true,
+  "license": "MIT",
+  "author": "CVLgithub",
+  "main": "dist/app/main.cjs",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build:app": "node scripts/build-app.mjs",
+    "build:web": "bash scripts/build-web.sh",
+    "test": "node --test --test-concurrency=2 'test/unit/*.test.mjs'",
+    "check:contract": "tsc -p tsconfig.contract.json"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "@types/ws": "8.18.2",
+    "electron": "32.3.3",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.64.1",
+    "typescript": "5.9.3",
+    "ws": "8.23.4"
+  }
+}

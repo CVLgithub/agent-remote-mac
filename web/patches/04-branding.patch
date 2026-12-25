@@ -1,0 +1,121 @@
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 2326e0f1..2623aacd 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -740,8 +740,8 @@
+   <body>
+     <div id="root">
+       <div id="boot-shell">
+-        <div id="boot-shell-card" aria-label="T3 Code splash screen">
+-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="T3 Code" />
++        <div id="boot-shell-card" aria-label="Agent Remote">
++          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Agent Remote" />
+           <div id="boot-shell-progress" hidden>
+             <p id="boot-shell-progress-title">Finishing update</p>
+             <div id="boot-shell-progress-track" aria-hidden="true">
+diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
+index 7f736e26..b1a3048f 100644
+--- a/apps/web/src/components/settings/SettingsPanels.tsx
++++ b/apps/web/src/components/settings/SettingsPanels.tsx
+@@ -2655,7 +2655,10 @@ export function AboutSettingsPanel() {
+             />
+           </>
+         )}
+-        <MobileAppSettingsRow />
++        <SettingsRow
++          title="Inoffizieller Client"
++          description="Agent Remote ist nicht mit T3 Tools, Inc. verbunden und wird von dort weder unterstützt noch gepflegt. Fehler bitte nicht dort melden. Die Oberfläche stammt aus dem Quellcode von T3 Code (MIT-Lizenz)."
++        />
+         {primaryEnvironmentId === null ? null : (
+           <SettingsRow
+             {...setting("welcome-page")}
+diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
+index 28c7d064..dacd638f 100644
+--- a/apps/web/src/components/sidebar/SidebarChrome.tsx
++++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
+@@ -17,7 +17,6 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
+ import { primaryServerKeybindingsAtom } from "../../state/server";
+ import { cn } from "../../lib/utils";
+ import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+-import { T3Wordmark } from "../T3Wordmark";
+ import {
+   resolveEnvironmentIdentificationPillLabel,
+   resolveSidebarStageBackdropVariant,
+@@ -175,7 +174,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+   const gt = useGT();
+   return (
+     <Link
+-      aria-label={gt`T3 Code home`}
++      aria-label="Agent Remote"
+       className={cn(
+         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
+         onBackdrop ? "text-white" : "text-foreground",
+@@ -190,7 +189,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+   return (
+     <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
+-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
++      <span className="shrink-0">{"Agent Remote"}</span>
+       <span
+         className={cn(
+           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
+@@ -198,7 +197,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+         )}
+       >
+         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-        {"Code"}
++        {"inoffiziell"}
+       </span>
+     </span>
+   );
+diff --git a/apps/web/src/components/ui/standalone-page.tsx b/apps/web/src/components/ui/standalone-page.tsx
+index 987c4c09..68d65430 100644
+--- a/apps/web/src/components/ui/standalone-page.tsx
++++ b/apps/web/src/components/ui/standalone-page.tsx
+@@ -1,7 +1,5 @@
+ import type { ReactNode } from "react";
+ 
+-import { T3Wordmark } from "../T3Wordmark";
+-
+ export function StandalonePage({ children }: { readonly children: ReactNode }) {
+   return (
+     // The page owns scrolling because root cannot scroll; safe centering keeps oversized cards top-aligned.
+@@ -23,10 +21,9 @@ export function StandalonePageHeader({
+   return (
+     <>
+       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+-        <span className="flex items-baseline gap-1.5" role="img" aria-label="T3 Code">
+-          <T3Wordmark className="h-3 w-auto shrink-0 text-foreground" aria-hidden />
++        <span className="flex items-baseline gap-1.5" role="img" aria-label="Agent Remote">
+           {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
+-          <span className="text-lg font-medium tracking-tight">Code</span>
++          <span className="text-lg font-medium tracking-tight">Agent Remote</span>
+         </span>
+         {context ? <span className="text-sm">{context}</span> : null}
+       </div>
+diff --git a/apps/web/src/connection/clientMetadata.ts b/apps/web/src/connection/clientMetadata.ts
+index 09cfca22..bf59a970 100644
+--- a/apps/web/src/connection/clientMetadata.ts
++++ b/apps/web/src/connection/clientMetadata.ts
+@@ -78,7 +78,7 @@ export function clientPresentationMetadata(input: {
+   if (input.desktopBridge !== undefined) {
+     return {
+       // oxlint-disable-next-line t3code/no-untranslated-copy -- client label stored on the server
+-      label: "T3 Code Desktop",
++      label: "Agent Remote (unofficial)",
+       deviceType: "desktop",
+       os: clientOsFromElectronPlatform(input.desktopBridge.getClientPlatform()),
+       surface: "desktop",
+diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
+index 04c47e1b..ccb9f928 100644
+--- a/apps/web/vite.config.ts
++++ b/apps/web/vite.config.ts
+@@ -394,7 +394,7 @@ function bootstrapTitlePlugin(): Plugin {
+         hostedAppChannel: configuredHostedAppChannel,
+         development,
+       });
+-      const title = formatAppDisplayName({ baseName: "T3 Code", stageLabel });
++      const title = "Agent Remote";
+       return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+     },
+   };

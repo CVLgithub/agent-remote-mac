@@ -1,0 +1,40 @@
+diff --git a/apps/web/src/components/preview/previewBridge.ts b/apps/web/src/components/preview/previewBridge.ts
+index 984271a3..0bf871c6 100644
+--- a/apps/web/src/components/preview/previewBridge.ts
++++ b/apps/web/src/components/preview/previewBridge.ts
+@@ -1,4 +1,8 @@
+-import { PreviewCaptureFailure, type PreviewCaptureFailureEncoded } from "@t3tools/contracts";
++import {
++  type DesktopPreviewBridge,
++  PreviewCaptureFailure,
++  type PreviewCaptureFailureEncoded,
++} from "@t3tools/contracts";
+ import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+ 
+@@ -11,8 +15,8 @@ function unwrapPreviewCaptureResult<A>(result: A | PreviewCaptureFailureEncoded)
+   return result as A;
+ }
+ 
+-const nativePreviewBridge =
+-  typeof window === "undefined" ? null : (window.desktopBridge?.preview ?? null);
++// Agent Remote: the bridge only forwards ports, see src/preload/bridge.ts.
++const nativePreviewBridge = null as DesktopPreviewBridge | null;
+ 
+ export const previewBridge = nativePreviewBridge
+   ? {
+diff --git a/apps/web/src/previewStateStore.ts b/apps/web/src/previewStateStore.ts
+index 5feabd8a..7afa65dc 100644
+--- a/apps/web/src/previewStateStore.ts
++++ b/apps/web/src/previewStateStore.ts
+@@ -565,8 +565,8 @@ export function rememberPreviewUrl(ref: ScopedThreadRef, url: string): void {
+ }
+ 
+ export function isPreviewSupportedInRuntime(): boolean {
+-  if (typeof window === "undefined") return false;
+-  return Boolean(window.desktopBridge?.preview);
++  // Agent Remote: pages never load inside the app. Tabs a host streams still work, as on the web.
++  return false;
+ }
+ 
+ /** Releases desktop-host pages as well as local session state. */

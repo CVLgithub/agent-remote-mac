@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@t3tools/contracts": [
+        "./build/upstream/packages/contracts/src/index.ts"
+      ]
+    },
+    "exactOptionalPropertyTypes": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noImplicitOverride": false,
+    "incremental": true,
+    "tsBuildInfoFile": "./build/contract.tsbuildinfo"
+  },
+  "include": [
+    "test/contract/*.ts"
+  ]
+}

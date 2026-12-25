@@ -1,0 +1,53 @@
+// Starts the packaged app (or a bare Electron with dist/app) and attaches over the DevTools protocol.
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { freePort, GiveUp, sleep, until } from "./server.mjs";
+
+export async function startApp({ command, root, userData, env = {} }) {
+  const profile = userData ?? mkdtempSync(join(root, "app-"));
+  const port = await freePort();
+  const headless = process.platform === "linux" ? ["--ozone-platform=headless", "--no-sandbox", "--disable-gpu"] : [];
+  const [file, ...args] = command;
+  const child = spawn(file, [...headless, `--remote-debugging-port=${port}`, ...args], {
+    env: {
+      PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "de_DE.UTF-8",
+      AGENT_REMOTE_USER_DATA: profile, ...env,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (output = (output + data).slice(-20_000)));
+  let exited = false;
+  child.once("exit", () => (exited = true));
+
+  const stop = async ({ keepProfile = false } = {}) => {
+    child.kill("SIGTERM");
+    for (let i = 0; i < 50 && !exited; i++) await sleep(100);
+    if (!exited) child.kill("SIGKILL");
+    if (!keepProfile && !userData) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
+  try {
+    const browser = await until(
+      "the app's DevTools port",
+      () => {
+        if (exited) throw new GiveUp(`The app exited: ${output.slice(-1500)}`);
+        return chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      },
+      30_000,
+    );
+    const page = await until("the app window", () =>
+      browser.contexts()[0]?.pages().find((candidate) => candidate.url().startsWith("agent-remote://app")),
+    );
+    const problems = [];
+    page.on("pageerror", (error) => problems.push(`pageerror: ${error.message}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") problems.push(`console: ${message.text()}`);
+    });
+    return { page, browser, profile, problems, output: () => output, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
