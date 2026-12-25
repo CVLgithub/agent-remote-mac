@@ -6,25 +6,16 @@ cd "$root"
 name="Agent Remote"
 id="io.github.cvlgithub.agent-remote"
 version="${APP_VERSION:-$(node -p 'require("./package.json").version')}"
-electron="$(node -p 'require("./package.json").devDependencies.electron')"
 out="$root/out"
 app="$out/$name.app"
 
 [[ -f dist/app/main.cjs && -f dist/web/index.html ]] || { echo "ERROR: build dist/app and dist/web first." >&2; exit 1; }
 
-# The archive is checked against the hash pinned in the npm package of the same version.
-archive="electron-v$electron-darwin-x64.zip"
-cache="${ELECTRON_CACHE:-$root/build/electron}"
-mkdir -p "$cache"
-expected="$(node -p 'require("electron/checksums.json")[process.argv[1]]' "$archive")"
-if [[ "$(shasum -a 256 "$cache/$archive" 2>/dev/null | cut -d' ' -f1)" != "$expected" ]]; then
-  curl -fsSL --retry 3 -o "$cache/$archive" "https://github.com/electron/electron/releases/download/v$electron/$archive"
-  [[ "$(shasum -a 256 "$cache/$archive" | cut -d' ' -f1)" == "$expected" ]] || { echo "ERROR: checksum of $archive is wrong." >&2; exit 1; }
-fi
+archive="$(bash scripts/fetch-electron.sh darwin-x64)"
 
 rm -rf "$out"
 mkdir -p "$out"
-ditto -x -k "$cache/$archive" "$out/electron"
+ditto -x -k "$archive" "$out/electron"
 mv "$out/electron/Electron.app" "$app"
 
 set_key() { plutil -replace "$2" -string "$3" "$1"; }
