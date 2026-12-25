@@ -1,5 +1,6 @@
 // Downloads the server versions named as arguments (default: all in test/servers.json), checks their SHA-256 and prints
-// the SERVERS value for run.mjs. There is no server archive for Intel Macs, so there the official app runs as plain Node.
+// the SERVERS value for run.mjs. With --digest-from-api (or ALLOW_API_DIGEST=true) a version without an entry is checked
+// against the digest GitHub records for the release asset; without it such a version is refused. There is no server archive for Intel Macs, so there the official app runs as plain Node.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
@@ -10,7 +11,10 @@ const pinned = JSON.parse(readFileSync(join(root, "test/servers.json"), "utf8"))
 const platform = `${process.platform}-${process.arch}`;
 const store = process.env.SERVER_CACHE ?? join(root, "build/servers");
 const { repository } = JSON.parse(readFileSync(join(root, "upstream.json"), "utf8"));
-const versions = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(pinned);
+const args = process.argv.slice(2);
+const fromApi = args.includes("--digest-from-api") || process.env.ALLOW_API_DIGEST === "true";
+const named = args.filter((arg) => arg !== "--digest-from-api");
+const versions = named.length ? named : Object.keys(pinned);
 
 async function sha256(file) {
   const hash = createHash("sha256");
@@ -18,12 +22,26 @@ async function sha256(file) {
   return hash.digest("hex");
 }
 
+async function apiDigest(version, name) {
+  const api = `${repository.replace(/\.git$/, "").replace("//github.com/", "//api.github.com/repos/")}/releases/tags/v${version}`;
+  const headers = process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {};
+  const response = await fetch(api, { headers });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status} for release v${version}.`);
+  const digest = (await response.json()).assets?.find((asset) => asset.name === name)?.digest;
+  const hex = /^sha256:([0-9a-f]{64})$/.exec(digest ?? "")?.[1];
+  if (!hex) throw new Error(`GitHub has no SHA-256 for ${name}.`);
+  // stdout carries the SERVERS value.
+  console.error(`${name}: not pinned in test/servers.json, using GitHub's digest ${hex}`);
+  return hex;
+}
+
 async function fetchServer(version) {
-  const expected = pinned[version]?.[platform];
-  if (!expected) throw new Error(`test/servers.json has no ${platform} server for ${version}.`);
+  if (!/^\d+\.\d+\.\d+(-nightly\.\d+\.\d+)?$/.test(version)) throw new Error(`Not a server version: ${version}`);
+  if (!pinned[version]?.[platform] && !fromApi) throw new Error(`test/servers.json has no ${platform} server for ${version}.`);
   const name = process.platform === "darwin" ? `T3-Code-${version}-x64.zip` : `t3-${version}-${platform}.tar.gz`;
   const folder = join(store, version);
   if (!existsSync(folder)) {
+    const expected = pinned[version]?.[platform] ?? (await apiDigest(version, name));
     mkdirSync(store, { recursive: true });
     const archive = join(store, name);
     const url = `${repository.replace(/\.git$/, "")}/releases/download/v${version}/${name}`;
