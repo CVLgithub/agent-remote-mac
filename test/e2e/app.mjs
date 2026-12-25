@@ -38,8 +38,8 @@ async function attachMain(port) {
       await call("Debugger.enable");
       await call("Debugger.setBreakpointByUrl", { urlRegex: "main\\.cjs$", lineNumber: 0 });
       const frame = new Promise((resolve) => {
-        paused = ({ callFrames }) => {
-          if (callFrames[0].url.endsWith("main.cjs")) resolve(callFrames[0].callFrameId);
+        paused = ({ callFrames, hitBreakpoints }) => {
+          if (hitBreakpoints?.length) resolve(callFrames[0].callFrameId);
           else void call("Debugger.resume");
         };
       });
