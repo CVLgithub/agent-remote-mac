@@ -20,6 +20,11 @@ export async function scenario(run) {
   const cleanups = [];
   const apps = new Set();
   let failure;
+  /** Also stops what is still starting when the test ends. */
+  const stopLater = (starting) => {
+    cleanups.push(() => starting.then((started) => started.stop(), () => undefined));
+    return starting;
+  };
   const context = {
     root, out, log,
     /** Whether the app lets a test into its main process. The packaged one does not. */
@@ -31,7 +36,7 @@ export async function scenario(run) {
       log(`ok  ${title}`);
     },
     openApp: async (options = {}) => {
-      const app = await startApp({ command, root, ...options });
+      const app = await stopLater(startApp({ command, root, ...options }));
       app.page.setDefaultTimeout(10_000);
       apps.add(app);
       const stop = app.stop;
@@ -42,13 +47,18 @@ export async function scenario(run) {
       return app;
     },
     openServer: async (label) => {
-      const server = await startServer({ command: spec.command, commandEnv: spec.env, root, name: "server" });
-      cleanups.push(server.stop);
+      const server = await stopLater(startServer({ command: spec.command, commandEnv: spec.env, root, name: "server" }));
       await server.cli("environment", "name", label);
       server.name = label;
       return server;
     },
   };
+  const cleanUp = async () => {
+    await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
+  // Whoever stops the test, for example a time limit, must not leave servers behind.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(1)));
   try {
     await run(context);
   } catch (error) {
@@ -59,9 +69,7 @@ export async function scenario(run) {
       writeFileSync(join(out, `${name}-failure-${index}.txt`), redact(`${error.stack}\n\n${app.problems.join("\n")}\n`));
     }
   } finally {
-    await Promise.allSettled([...apps].map((app) => app.stop()));
-    await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await cleanUp();
   }
   log(failure ? "FAILED" : "all good");
   process.exit(failure ? 1 : 0);
@@ -91,16 +99,15 @@ export async function pair(page, server, origin) {
   await page.getByRole("dialog").getByText(server.name).first().waitFor();
 }
 
-/**
- * Opens a thread from the sidebar. The UI ignores clicks for half a second after it sorted the list anew, and right
- * after a start it opens an empty draft by itself, so this clicks until the thread is there.
- */
+/** Clicks a thread in the sidebar until it is open, for the reasons given at openThread in run.mjs. */
 export async function showThread(page, title) {
   const row = page.getByText(title, { exact: true }).first();
-  const shown = page.getByRole("main").getByText(title, { exact: true }).first();
+  const heading = page.getByRole("main").getByText(title, { exact: true }).first();
   await row.waitFor({ timeout: 25_000 });
-  await until(`the thread ${title}`, async () => {
-    await row.click({ timeout: 10_000 });
-    return shown.waitFor({ timeout: 1_500 }).then(() => true, () => false);
+  await until(`${title} to open`, async () => {
+    await row.click({ noWaitAfter: true, timeout: 4_000 });
+    await heading.waitFor({ timeout: 3_000 });
+    await page.waitForTimeout(300);
+    return heading.isVisible();
   }, 30_000);
 }
