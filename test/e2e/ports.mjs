@@ -23,6 +23,14 @@ const reaches = (port, host = "127.0.0.1") =>
 
 const read = async (port, path = "/") => (await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(8_000) })).text();
 
+/** The size of an answer that ends with the connection, as from a server without keep-alive. */
+const sizeUntilClosed = (port, path) =>
+  new Promise((resolve, reject) => {
+    let size = 0;
+    const socket = connect({ port, host: "127.0.0.1" }, () => socket.write(`GET ${path} HTTP/1.0\r\n\r\n`));
+    socket.on("data", (data) => (size += data.length)).on("error", reject).on("close", () => resolve(size));
+  });
+
 /** Sends `text` through an upgraded connection and returns what comes back. */
 const echo = (port, text) =>
   new Promise((resolve, reject) => {
@@ -109,6 +117,7 @@ await scenario(async ({ step, openServer, openApp, defer, bare, out }) => {
     const big = await read(local, "/gross");
     assert.equal(big.length, 12 * 1024 * 1024);
     assert.equal(big.replaceAll("Agent Remote ", "").length, big.length % 13);
+    assert.ok((await sizeUntilClosed(local, "/gross")) > big.length);
     const answers = await Promise.all(Array.from({ length: 20 }, () => read(local, "/langsam")));
     assert.deepEqual(new Set(answers), new Set(["langsam"]));
     const text = "Änderung ".repeat(20_000);
@@ -135,6 +144,9 @@ await scenario(async ({ step, openServer, openApp, defer, bare, out }) => {
       assert.match(await read(known, "/start"), /Demo-Seite/);
       // The panel closes when something outside of it is clicked.
       await row.waitFor({ state: "hidden" });
+      // The second line of the terminal: "Demo-Server bereit: http://localhost:…". The text is drawn, not a link in the page.
+      await page.locator("canvas").last().click({ position: { x: 250, y: 30 }, modifiers: ["ControlOrMeta"] });
+      assert.equal(await opened(), `http://localhost:${local}/`);
       await showServers();
       await row.getByText(`localhost:${real}`).click();
       assert.equal(await opened(), `http://localhost:${local}/`);

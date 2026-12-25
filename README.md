@@ -33,9 +33,9 @@ Noch nicht auf einem echten Mac mit Catalina getestet. Der automatische Starttes
 
 Extras:
 
-- **Mitteilungen** mit Zahl am Dock-Symbol. Eingebaut, aber noch nicht geprüft.
-- **Spracheingabe** über das Mikrofon. Den Text erkennt dein verbundener Rechner. Noch nicht geprüft.
-- **Port-Weiterleitung:** noch nicht enthalten, sie wird gerade gebaut.
+- **Mitteilungen** mit Zahl am Dock-Symbol, wenn ein Thread fertig ist oder eine Antwort braucht. Ab dem ersten Start an, abschaltbar unter Einstellungen → Allgemein → Benachrichtigungen.
+- **Spracheingabe** über das Mikrofon. Den Text erkennt dein verbundener Rechner, nicht der Mac. Den Rechner wählst du unter Einstellungen → Spracheingabe → „Transkribieren mit“. Er braucht einmalig ein Sprachmodell, die App bietet den Download an.
+- **Port-Weiterleitung:** Eine Webseite, die auf dem anderen Rechner unter `localhost` läuft, öffnet sich im Browser des Macs. Klicke den Link im Chat an, im Terminal mit gedrückter ⌘-Taste. Weitere Ports leitest du über die Befehlspalette (⌘K) → „Weitergeleitete Ports“ weiter. Offen sind sie nur auf dem Mac selbst, bis du sie stoppst oder das Fenster schließt.
 
 ![Änderungen an einer Datei als Diff](docs/bilder/diff.png)
 
@@ -104,8 +104,10 @@ Die neue Version hat eine neue Ad-hoc-Signatur. Deshalb fragt macOS vielleicht w
 ## Bekannte Lücken
 
 - Nicht auf echtem Catalina getestet.
-- Mitteilungen und Spracheingabe sind ungeprüft.
-- Die Port-Weiterleitung fehlt noch.
+- Mitteilungen, Spracheingabe und Port-Weiterleitung sind unter Linux geprüft, die Fragen von macOS nach Mitteilungen und Mikrofon aber noch nicht.
+- Nach einem Update fragt macOS vielleicht wieder nach dem Mikrofon.
+- Ist das Fenster geschlossen, kommen keine Mitteilungen, und weitergeleitete Ports sind zu.
+- Ports unter 1024 leitet die App nicht weiter.
 
 ## Risiko: alte Electron-Version
 

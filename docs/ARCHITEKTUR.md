@@ -15,10 +15,10 @@ Gewählt ist **B**. Ausschlaggebend war die Machbarkeitsprüfung mit T3 Code v0.
 
 | | A | B |
 |---|---|---|
-| Umfang, der zu Electron 32 passen muss | rund 85.000 Zeilen in `apps/desktop/src`, geschrieben für Electron 44 | rund 1.300 Zeilen eigener Code |
+| Umfang, der zu Electron 32 passen muss | rund 85.000 Zeilen in `apps/desktop/src`, geschrieben für Electron 44 | rund 1.600 Zeilen eigener Code |
 | Native Module | `koffi`, `ffi-rs`, `@napi-rs/keyring`, `xa11y`, `electron-webauthn`, Clerk, jeweils für macOS 10.15 zu prüfen | keine |
 | Server im Paket | muss entfernt werden | war nie drin |
-| Eingriffe in T3-Code | in Startablauf, Updater, Server, Fenstern und nativen Modulen | fünf Patches, rund 190 geänderte Zeilen |
+| Eingriffe in T3-Code | in Startablauf, Updater, Server, Fenstern und nativen Modulen | sechs Patches, rund 200 geänderte Zeilen |
 | Bricht bei neuen Versionen | häufig, weil Startablauf und Updater oft geändert werden | an wenigen Stellen, und die Prüfungen melden es |
 
 B funktioniert, weil die Oberfläche fehlende Einträge der Brücke selbst erkennt und die zugehörigen Bedienelemente
@@ -33,6 +33,8 @@ web/overlay            ersetzte Dateien (Logo, Manifest)
 web/electron32.css     Korrekturen für Chromium 128, werden an die Stildatei angehängt
 src/main               Hauptprozess: Fenster, Rechte, eigenes Schema, IPC
 src/main/features      je Aufgabe eine Datei: Verbindungen, Einstellungen, System, Ports
+src/main/tunnel.ts     der Weg zu einem Port auf einem gekoppelten Rechner
+src/main/port-forwards.ts  die Ports auf dem Mac, die dorthin führen
 src/preload            die Brücke, die die Oberfläche sieht
 src/shared             Namen der IPC-Kanäle und Konstanten
 scripts                Upstream holen, bauen, paketieren, prüfen
@@ -66,6 +68,7 @@ Der Build holt den T3-Tag in einen eigenen Ordner, legt Overlay und Patches dar�
   Adresse kennt die CSP nicht, deshalb prüft `features/connections.ts` jede Anfrage: Nur gekoppelte Rechner sind erlaubt.
 - **Links** öffnen im Standardbrowser, erlaubt sind nur `http`, `https` und `mailto`, höchstens zehn in zehn Sekunden.
   Eine geöffnete HTML-Vorschau kann das auch ohne Klick auslösen, Electron 32 meldet den Unterschied nicht.
+- **Weitergeleitete Ports** lauschen nur auf 127.0.0.1. Einzelheiten stehen unter „Port-Weiterleitung“.
 - Erlaubte Rechte: Mikrofon, Mitteilungen, Zwischenablage. Alles andere wird abgelehnt.
 - Stürzt die Oberfläche ab, lädt sie neu. Nach drei Abstürzen in einer Minute fragt die App.
 - Lokale Umgebung, Updater, Telemetrie, Clerk und T3 Connect sind nicht eingebaut. Ein Test prüft, dass der
@@ -94,6 +97,44 @@ mit einem Kopplungslink für die zweite Adresse. Die Oberfläche nimmt den erste
 Ausfall. Der Hauptprozess meldet das Aufwachen des Macs (`Emit.systemResume`). Dann prüft die Oberfläche die Verbindung
 sofort, statt auf den nächsten Versuch zu warten.
 
+## Port-Weiterleitung
+
+Eine Seite, die auf dem anderen Rechner unter `localhost` läuft, wird unter `localhost` auf dem Mac erreichbar. Die
+Oberfläche bietet das an vier Stellen an: Links im Chat, Links im Terminal, Server im Thread-Detailpanel und
+„Weitergeleitete Ports“ in der Befehlspalette. Patch 06 lässt die Serverliste der Einstellung für Links folgen, sonst
+öffnete ein Klick dort den Browser des anderen Rechners.
+
+- `port-forwards.ts` lauscht auf 127.0.0.1, möglichst auf derselben Portnummer. Ist sie auf dem Mac belegt, nimmt es
+  eine freie.
+- Pro Verbindung fragt der Hauptprozess die Oberfläche nach der Tunnel-Adresse (`Emit.tunnelAccessRequest`), denn nur
+  sie hat die Zugangsdaten. `tunnel.ts` nimmt die Antwort nur an, wenn sie zum Tunnel eines gekoppelten Rechners führt.
+  Die Adresse enthält ein Ticket und steht deshalb in keinem Protokoll und keiner Fehlermeldung.
+- Vor dem Weiterleiten schickt die App ein Zufallswort durch den Tunnel. Kommt es auf dem Mac selbst an, ist der
+  „andere“ Rechner dieser Mac, und eine Weiterleitung liefe im Kreis.
+- Schließen, Neuladen und Beenden des Fensters schließen alle Ports.
+- Ports unter 1024 lehnt die App ab. T3 Code weicht dort auf einen freien Port aus.
+- Andere Programme und Benutzerkonten auf dem Mac erreichen einen weitergeleiteten Port auch, wie bei `ssh -L`. T3 Code
+  prüft dafür mit `lsof`, wem eine Verbindung gehört. Hier fehlt das, weil der Hauptprozess keine Programme starten soll.
+- `ws` ist die einzige eingebundene Bibliothek. Das WebSocket von Node 20 nennt keinen Grund für eine Ablehnung und kann
+  den Absender nicht bremsen.
+
+## Mitteilungen
+
+Die Oberfläche zeigt sie über `Notification`, wenn das Fenster nicht im Vordergrund ist. Ab Werk sind sie an, aber nur
+solange es noch keine `settings.json` gibt. Ein Klick holt Fenster und Thread nach vorn, der Fokus löscht die Zahl am
+Dock-Symbol. Electron 32 nutzt auf dem Mac die alte Schnittstelle `NSUserNotificationCenter`. Sie braucht weder einen
+Eintrag in der `Info.plist` noch eine Apple-Signatur. Ohne Fenster gibt es keine Mitteilungen, auch wenn die App im Dock
+bleibt.
+
+## Spracheingabe
+
+Der Mac nimmt nur auf (16 kHz, mono) und schickt den Ton an den gewählten Rechner. Der braucht ein Sprachmodell oder einen
+Cloud-Anbieter. Erkennung auf dem Mac bietet die Oberfläche nicht an, weil `appleSpeech` in der Brücke fehlt.
+
+macOS fragt beim ersten Mal nach dem Mikrofon. Nach einem Nein fragt es nie wieder. Die Oberfläche meldet dann nur
+„Mikrofon blockiert“, deshalb zeigt `permissions.ts` einen Dialog, der zur passenden Systemeinstellung führt. Die
+Freigabe hängt an der Ad-hoc-Signatur, nach einem Update fragt macOS also vermutlich neu.
+
 ## Eigenheiten von Chromium 128
 
 - In Dialogen werden Bereiche mit CSS-Maske schwarz, sobald ein Element darin eine eigene Ebene bekommt
@@ -120,9 +161,15 @@ Jede Datei in `test/e2e` startet, was sie braucht, und läuft für sich. Alle ne
 | `storage.mjs` | beschädigte Dateien, gesperrter Schlüsselbund, unbekanntes Format |
 | `surface.mjs` | nichts Unmögliches in der Oberfläche, PDF-Vorschau |
 | `security.mjs` | eingeschleuster Code, fremde Seiten, neue Fenster, Absturzschleife |
+| `ports.mjs` | Weiterleiten über Liste, Link und Befehlspalette, große und parallele Antworten, nur 127.0.0.1, Ablehnung, Stopp |
+| `extras.mjs` | Mitteilung, Zahl am Dock-Symbol, Klick, Aufnahme bis zum Rechner, gesperrtes Mikrofon |
 
 `storage.mjs` und einzelne Schritte der anderen greifen über `--inspect` in den Hauptprozess ein. Das geht nur mit einem
 bloßen Electron und `dist/app`, denn im Paket ist `--inspect` abgeschaltet. Dort überspringen sie diese Schritte.
+
+In `ports.mjs` laufen App und Server auf einer Maschine. Ein Verteiler dazwischen gibt dem „anderen“ Rechner eigene
+Portnummern. In `extras.mjs` antwortet ein Stellvertreter statt des Sprachmodells, und die Abfragen von macOS sind
+nachgestellt.
 
 `test/e2e/topics.sh` führt alle außer `run.mjs` aus, je zwei gleichzeitig.
 
