@@ -24,6 +24,19 @@ export async function writeTextAtomic(file: string, contents: string): Promise<v
   }
 }
 
+/** Moves a file nobody can read out of the way and returns its new name. Nothing is ever deleted. */
+export async function setAside(file: string, now = new Date()): Promise<string> {
+  const { dir, name, ext } = path.parse(file);
+  const stamp = now.toISOString().slice(0, 19).replaceAll(":", "-");
+  for (let copy = 0; ; copy++) {
+    const kept = `${name}.unreadable-${stamp}${copy === 0 ? "" : `-${copy}`}${ext}`;
+    // `rename` would replace an earlier copy without a word.
+    if (await fs.lstat(path.join(dir, kept)).then(() => true, () => false)) continue;
+    await fs.rename(file, path.join(dir, kept));
+    return kept;
+  }
+}
+
 /** Runs tasks one after the other, so two saves cannot overtake each other. */
 export function serialize(): <T>(task: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();

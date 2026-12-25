@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { Invoke } from "../../shared/channels.ts";
 import type { Feature } from "../context.ts";
-import { readText, serialize, writeTextAtomic } from "../storage.ts";
+import { readText, serialize, setAside, writeTextAtomic } from "../storage.ts";
 import { nothing, record } from "../validate.ts";
 
 const MAX_SETTINGS_LENGTH = 4 * 1024 * 1024;
@@ -16,8 +16,15 @@ export const settings: Feature = ({ handle, userDataPath }) => {
 
   handle(Invoke.getClientSettings, nothing, () =>
     inOrder(async () => {
-      const raw = await readText(file);
-      return raw === null ? FIRST_START : record(JSON.parse(raw));
+      try {
+        const raw = await readText(file);
+        return raw === null ? FIRST_START : record(JSON.parse(raw));
+      } catch {
+        // Preferences are not worth a failed start. The damaged file is kept for a look by hand.
+        const kept = await setAside(file).catch(() => null);
+        console.warn(`settings.json could not be read. ${kept === null ? "It stays in place" : `Kept as ${kept}`}.`);
+        return FIRST_START;
+      }
     }),
   );
 
