@@ -7,7 +7,6 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { failurePicture, startApp } from "./app.mjs";
-import { showThread } from "./scenario.mjs";
 import { startServer, until } from "./server.mjs";
 
 const command = JSON.parse(process.env.APP);
@@ -45,8 +44,28 @@ async function picture(name) {
 
 const button = (name) => app.page.getByRole("button", { name }).first();
 const title = (server) => `Begrüßung anpassen (${server.name})`;
-const openThread = (server) => showThread(app.page, title(server));
 const settings = (page) => app.page.evaluate((hash) => void (location.hash = hash), `#/settings/${page}`);
+
+/**
+ * Clicks a thread in the sidebar until it is open. The UI ignores clicks on a row for half a second after the list was
+ * sorted anew, and right after the start it opens an empty draft by itself.
+ */
+async function openThread(server) {
+  const heading = app.page.getByRole("main").getByText(title(server)).first();
+  await until(`${title(server)} to open`, async () => {
+    await app.page.getByText(title(server)).first().click({ noWaitAfter: true, timeout: 4_000 });
+    await heading.waitFor({ timeout: 3_000 });
+    await app.page.waitForTimeout(300);
+    return heading.isVisible();
+  }, 30_000);
+}
+
+async function cleanUp() {
+  await Promise.all([app?.stop(), ...servers.filter(Boolean).map((server) => server.stop())]);
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+// Whoever stops the test, for example a time limit, must not leave servers behind.
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void cleanUp().finally(() => process.exit(1)));
 
 async function step(name, run) {
   await run();
@@ -191,8 +210,7 @@ try {
     writeFileSync(join(out, "failure.txt"), `${error.stack}\n\n${app.problems.join("\n")}\n`);
   }
 } finally {
-  await Promise.all([app?.stop(), ...servers.filter(Boolean).map((server) => server.stop())]);
-  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await cleanUp();
 }
 log(failure ? "FAILED" : "all good");
 process.exit(failure ? 1 : 0);
