@@ -139,7 +139,8 @@ await scenario(async ({ step, bare, log, openServer, openApp, defer, out }) => {
           webContents.on(name, () => seen.push(name));
         }
         const loaded = new Promise((resolve) => webContents.once("did-finish-load", () => resolve(true)));
-        webContents.forcefullyCrashRenderer();
+        // Not forcefullyCrashRenderer: on GitHub's Linux machines nothing happens then.
+        process.kill(webContents.getOSProcessId(), "SIGKILL");
         const back = await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, 15_000, false))]);
         return { back, crashed: webContents.isCrashed(), loading: webContents.isLoading(), seen };
       });

@@ -175,16 +175,16 @@ test("damaged settings are kept and the app starts with its defaults", async (t)
   const context = { userDataPath: dir, handle: (channel, parse, run) => calls.set(channel, (value) => run(parse(value))) };
   settings(context);
   const [get, set] = calls.values();
-  assert.deepEqual(await get(), { language: "system" });
+  assert.deepEqual(await get(), { language: "system", notificationMode: "notifications" });
   await set({ language: "de" });
   assert.deepEqual(await get(), { language: "de" });
   for (const damaged of ["", "{\"language\":", "[]", "null"]) {
     writeFileSync(join(dir, "settings.json"), damaged);
-    assert.deepEqual(await get(), { language: "system" });
+    assert.deepEqual(await get(), { language: "system", notificationMode: "notifications" });
   }
   assert.equal(readdirSync(dir).filter((name) => name.includes("unreadable")).length, 4);
   mkdirSync(join(dir, "settings.json"));
-  assert.deepEqual(await get(), { language: "system" }, "even a folder in its place");
+  assert.deepEqual(await get(), { language: "system", notificationMode: "notifications" }, "even a folder in its place");
   await set({ language: "de" });
   assert.deepEqual(await get(), { language: "de" });
 });

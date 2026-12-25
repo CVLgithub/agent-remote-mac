@@ -4,7 +4,7 @@
 #   test/e2e/topics.sh storage surface  only these
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-[ $# -gt 0 ] || set -- connections versions storage surface security
+[ $# -gt 0 ] || set -- connections versions storage surface security ports extras
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 # Each log is printed in one piece when its test is done. xargs fails when one of them did.

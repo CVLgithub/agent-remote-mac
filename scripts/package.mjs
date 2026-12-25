@@ -87,6 +87,7 @@ async function packageDarwin() {
   await mkdir(licenses);
   await cp(join(root, "LICENSE"), join(licenses, "Agent-Remote.txt"));
   await cp(join(root, "LICENSES/T3-Code-MIT.txt"), join(licenses, "T3-Code-MIT.txt"));
+  await cp(join(root, "node_modules/ws/LICENSE"), join(licenses, "ws.txt"));
   await cp(join(unpacked, "LICENSE"), join(licenses, "Electron.txt"));
   await cp(join(unpacked, "LICENSES.chromium.html"), join(licenses, "LICENSES.chromium.html"));
   await rm(unpacked, { recursive: true, force: true });

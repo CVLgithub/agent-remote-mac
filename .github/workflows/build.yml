@@ -177,9 +177,9 @@ jobs:
           SERVERS="$SERVERS" APP='["out/linux/electron"]' \
             xvfb-run -a -s "-screen 0 1440x900x24" node test/e2e/run.mjs 2>&1 | node scripts/redact.mjs
       # With a bare Electron, because some steps reach into the main process and the package does not allow that.
-      - name: Connections, versions, storage, controls and security
+      - name: Connections, versions, storage, controls, security, ports and extras
         if: matrix.server == fromJSON(needs.build.outputs.servers)[0]
-        timeout-minutes: 8
+        timeout-minutes: 10
         env:
           SERVER: ${{ matrix.server }}
           ALLOW_API_DIGEST: ${{ inputs.allow-api-digest }}
@@ -257,7 +257,7 @@ jobs:
           unset GH_TOKEN
           SERVERS="$SERVERS" APP="[\"$PWD/out/Agent Remote.app/Contents/MacOS/Agent Remote\"]" \
             node test/e2e/run.mjs 2>&1 | node scripts/redact.mjs
-      - name: Connections, versions, controls and security
+      - name: Connections, versions, controls, security, ports and extras
         timeout-minutes: 10
         env:
           VERSION: ${{ fromJSON(needs.build.outputs.servers)[0] }}
@@ -265,7 +265,7 @@ jobs:
         run: |
           SERVERS="$(node test/e2e/fetch-servers.mjs "$VERSION")"
           SERVERS="$SERVERS" APP="[\"$PWD/out/Agent Remote.app/Contents/MacOS/Agent Remote\"]" \
-            bash test/e2e/topics.sh connections versions surface security 2>&1 | node scripts/redact.mjs
+            bash test/e2e/topics.sh connections versions surface security ports extras 2>&1 | node scripts/redact.mjs
       - name: Remove pairing links from the failure report
         if: ${{ !cancelled() }}
         run: node scripts/redact.mjs screenshots/failure.txt

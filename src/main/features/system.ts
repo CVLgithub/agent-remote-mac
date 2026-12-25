@@ -4,12 +4,8 @@ import * as path from "node:path";
 import { Emit, Invoke } from "../../shared/channels.ts";
 import type { AppContext, Feature } from "../context.ts";
 import { openExternal } from "../open-external.ts";
+import { SETTINGS_PANES } from "../permissions.ts";
 import { bytes, integer, InvalidInputError, nothing, nullable, object, oneOf, record, string } from "../validate.ts";
-
-const SETTINGS_PANES: Readonly<Record<string, string>> = {
-  microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-  notifications: "x-apple.systempreferences:com.apple.preference.notifications",
-};
 
 const MAX_THEME_FILES = 20;
 const MAX_THEME_FILE_BYTES = 1024 * 1024;

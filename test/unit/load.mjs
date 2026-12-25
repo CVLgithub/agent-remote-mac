@@ -13,6 +13,8 @@ const STUB =
 export async function load(entry, electron = STUB) {
   const { outputFiles } = await build({
     entryPoints: [`${root}${entry}`], bundle: true, format: "esm", platform: "node", write: false,
+    // Packages written for CommonJS, such as ws, ask for Node's modules through `require`.
+    banner: { js: `import { createRequire } from "node:module"; const require = createRequire(${JSON.stringify(import.meta.url)});` },
     plugins: [{
       name: "electron-stub",
       setup(b) {
