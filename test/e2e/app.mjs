@@ -32,7 +32,7 @@ async function attachMain(port) {
   return {
     /** `run` gets Electron's module and one JSON argument, and cannot use anything else from the test. */
     evaluate: (run, argument) =>
-      call("Runtime.evaluate", { expression: source(run, argument, "process.mainModule.require"), awaitPromise: true, returnByValue: true }),
+      call("Runtime.evaluate", { expression: source(run, argument, `process.getBuiltinModule("module").createRequire(process.execPath)`), awaitPromise: true, returnByValue: true }),
     /** For a process started with --inspect-brk: stops at the app's first line, runs `run` there and lets go. */
     prepare: async (run) => {
       await call("Debugger.enable");

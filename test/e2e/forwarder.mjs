@@ -3,11 +3,13 @@ import { connect, createServer } from "node:net";
 
 export async function startForwarder({ target, host = "127.0.0.1", port = 0 }) {
   const sockets = new Set();
-  let accepted = 0;
+  let attempts = 0;
+  let refusing = false;
   const open = (listenPort) =>
     new Promise((resolve, reject) => {
       const server = createServer((client) => {
-        accepted++;
+        attempts++;
+        if (refusing) return client.on("error", () => undefined).destroy();
         const upstream = connect(target.port, target.host);
         for (const [socket, other] of [[client, upstream], [upstream, client]]) {
           sockets.add(socket);
@@ -31,13 +33,21 @@ export async function startForwarder({ target, host = "127.0.0.1", port = 0 }) {
   };
   return {
     host, port: bound, origin: `http://${host}:${bound}`,
-    /** Connections accepted so far; a new one means the app tried this path. */
-    accepted: () => accepted,
+    /** How often the app has tried this path so far. */
+    attempts: () => attempts,
     /** The path is gone: open connections break and new ones are refused. */
     cut,
+    /** As if the server had stopped: open connections break and new ones end at once, but still count as attempts. */
+    refuse: () => {
+      refusing = true;
+      for (const socket of sockets) socket.destroy();
+    },
     /** The path stays open but goes silent, as after sleep or a network change: no byte passes, no error either. */
     freeze: () => sockets.forEach((socket) => (socket.unpipe(), socket.pause())),
-    restore: async () => (server ??= await open(bound)),
+    restore: async () => {
+      refusing = false;
+      server ??= await open(bound);
+    },
     stop: cut,
   };
 }
