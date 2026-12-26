@@ -1,7 +1,103 @@
+/* Agent Remote: Chromium 128 & macOS 10.15 (Intel) compositor and CPU efficiency rules. */
 
-/* Agent Remote: inside a dialog, Chromium 128 paints a masked scroller solid black once a descendant gets its own
-   compositor layer (will-change, running animations). The masks only fade the scroll edges, so dialogs go without. */
-[role="dialog"] :is(.topbar-scroll-fade, .virtualized-scroll-fade, [data-slot="scroll-area-viewport"]) {
+/* 1. Disable backdrop-filter glass blur and keep glass surfaces cleanly opaque.
+   Live Gaussian blur behind the floating composer, popovers, sticky headers, and toasts forces
+   full-area pixel readback and software/integrated-GPU compositing on every caret blink, scroll,
+   and streamed token. Keeping --glass-opacity at 100% preserves crisp opaque surfaces matching
+   T3 Code's own 100% opacity setting, without any universal (*) selector overhead. */
+:root {
+  --glass-opacity: 100% !important;
+  --glass-blur: 0px !important;
+  --glass-backdrop-filter: none !important;
+
+  /* Step continuous status and loading animations down from 60 fps to low-frequency updates so
+     activity stays clearly visible with 15x–90x fewer compositor wakeups. */
+  --animate-spin: spin 2s steps(6, end) infinite;
+  --animate-status-pulse: status-pulse 3s steps(2, end) infinite;
+  --animate-status-ping: none;
+  --animate-skeleton: skeleton 3s steps(2, end) infinite;
+  --animate-pulse: pulse 3s steps(2, end) infinite;
+}
+
+.backdrop-blur,
+.backdrop-blur-xs,
+.backdrop-blur-sm,
+.backdrop-blur-md,
+.backdrop-blur-lg,
+.backdrop-blur-xl {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 2. Remove full-viewport scroll-edge mask-image layers.
+   On Chromium 128, a mask-image on a scroll container forces a full-viewport masked render pass
+   on every descendant repaint (and paints dialogs solid black when a descendant promotes a
+   compositor layer). The masks only fade the scroll edges, so the app goes without them. */
+.topbar-scroll-fade,
+.virtualized-scroll-fade,
+[data-slot="scroll-area-viewport"] {
   -webkit-mask-image: none !important;
   mask-image: none !important;
+}
+
+/* 3. Avoid permanent idle compositor layers on static buttons and controls. */
+:is(button, a, [role="button"]),
+.will-change-\[scale\],
+.will-change-transform,
+.motion-safe\:visible-animate-spin {
+  will-change: auto !important;
+}
+
+/* 4. Replace expensive continuous shimmer / paint animations and per-block streaming fades.
+   Matches T3 Code's own prefers-reduced-motion fallback so underlying labels stay crisp. */
+.live-activity-focus,
+.live-activity-focus-counter {
+  animation: none !important;
+  opacity: 0 !important;
+  display: none !important;
+  will-change: auto !important;
+}
+
+.live-tool-shine {
+  animation: none !important;
+  background-image: none !important;
+  color: inherit !important;
+}
+
+.chat-markdown[data-streaming] > *,
+.chat-markdown[data-streaming] .chat-markdown-shiki,
+.chat-markdown[data-streaming] .chat-markdown-mermaid {
+  transition: none !important;
+}
+
+/* Tailwind v4 inlines the raw animation shorthand on these utilities instead of reading --animate-*. */
+.motion-safe\:animate-status-pulse {
+  animation: status-pulse 3s steps(2, end) infinite !important;
+}
+
+.animate-status-ping,
+.motion-safe\:animate-status-ping {
+  animation: none !important;
+  display: none !important;
+}
+
+.animate-spin {
+  animation: spin 2s steps(6, end) infinite !important;
+}
+
+.animate-pulse,
+.motion-safe\:animate-pulse {
+  animation: pulse 3s steps(2, end) infinite !important;
+}
+
+/* 5. Pause continuous CSS animations when the window is unfocused or hidden (targeted classes, no *). */
+html[data-window-inactive] :is(
+  .animate-spin,
+  .motion-safe\:visible-animate-spin,
+  .animate-pulse,
+  .motion-safe\:animate-pulse,
+  .motion-safe\:animate-status-pulse,
+  .animate-skeleton
+) {
+  animation-play-state: paused !important;
 }

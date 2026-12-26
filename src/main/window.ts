@@ -63,6 +63,7 @@ export async function createMainWindow(userDataPath: string, page = ""): Promise
       // The console of a window that holds access tokens is no place for pasted code.
       devTools: devToolsAllowed(),
       spellcheck: true,
+      backgroundThrottling: true,
     },
   });
   const contents = window.webContents;

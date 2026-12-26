@@ -105,6 +105,7 @@ async function packageDarwin() {
       CFBundleDevelopmentRegion: "de",
       LSMinimumSystemVersion: "10.15",
       LSApplicationCategoryType: "public.app-category.developer-tools",
+      NSSupportsAutomaticGraphicsSwitching: true,
       NSHumanReadableCopyright: "Inoffizieller Client, nicht mit T3 Tools, Inc. verbunden.",
       NSMicrophoneUsageDescription: "Agent Remote nimmt nur auf, wenn du die Spracheingabe startest. Den Text erkennt dein verbundener Rechner.",
       // macOS 15 and newer ask before an app may reach computers in the local network.

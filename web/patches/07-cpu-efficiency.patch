@@ -1,0 +1,695 @@
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 186152d2..1828958c 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -288,6 +288,15 @@ export function startAppServices(): AppRouter {
+   guardDomAgainstPageTranslation();
+ 
+   startClientAppearance();
++  // Agent Remote: pause continuous CSS animations whenever the window is hidden or unfocused.
++  const syncWindowInactive = () => {
++    const inactive = document.visibilityState === "hidden" || !document.hasFocus();
++    document.documentElement.toggleAttribute("data-window-inactive", inactive);
++  };
++  window.addEventListener("blur", syncWindowInactive);
++  window.addEventListener("focus", syncWindowInactive);
++  document.addEventListener("visibilitychange", syncWindowInactive);
++  syncWindowInactive();
+   startI18n();
+   void whenLocaleReady().then(() => startDocumentTitle(router));
+   startKeybindingsUpdateToasts();
+diff --git a/apps/web/src/components/ChatMarkdown.tsx b/apps/web/src/components/ChatMarkdown.tsx
+index f9966196..ca909f49 100644
+--- a/apps/web/src/components/ChatMarkdown.tsx
++++ b/apps/web/src/components/ChatMarkdown.tsx
+@@ -2256,7 +2256,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
+             className={codeBlock.className}
+             code={codeBlock.code}
+             themeName={diffThemeName}
+-            isStreaming={isStreaming}
++            isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+           />
+         </Suspense>
+       </RenderErrorBoundary>
+diff --git a/apps/web/src/components/DiffWorkerPoolProvider.tsx b/apps/web/src/components/DiffWorkerPoolProvider.tsx
+index b9a19948..500a8de8 100644
+--- a/apps/web/src/components/DiffWorkerPoolProvider.tsx
++++ b/apps/web/src/components/DiffWorkerPoolProvider.tsx
+@@ -21,9 +21,10 @@ export class DiffWorkerError extends Schema.TaggedError<DiffWorkerError>()("Diff
+ 
+ const DIFF_WORKER_IDLE_TTL_MS = 120_000;
+ function resolveDiffWorkerPoolSize() {
++  // Agent Remote: cap diff WASM worker count to limit background CPU and memory on Intel Macs.
+   const cores =
+-    typeof navigator === "undefined" ? 4 : Math.max(1, navigator.hardwareConcurrency || 4);
+-  return Math.max(2, Math.min(6, Math.floor(cores / 2)));
++    typeof navigator === "undefined" ? 2 : Math.max(1, navigator.hardwareConcurrency || 2);
++  return Math.max(1, Math.min(2, Math.floor(cores / 2)));
+ }
+ let sharedWorkerPool:
+   | {
+diff --git a/apps/web/src/components/chat/MarkdownCodeBlock.tsx b/apps/web/src/components/chat/MarkdownCodeBlock.tsx
+index 032d7153..57d851b2 100644
+--- a/apps/web/src/components/chat/MarkdownCodeBlock.tsx
++++ b/apps/web/src/components/chat/MarkdownCodeBlock.tsx
+@@ -283,14 +283,20 @@ export function SuspenseShikiCodeBlock({
+   themeName,
+   isStreaming,
+ }: SuspenseShikiCodeBlockProps) {
+-  const [hasStreamed, setHasStreamed] = useState(isStreaming);
+-  if (isStreaming && !hasStreamed) setHasStreamed(true);
++  // Agent Remote: skip WASM syntax highlighting while an open code fence is still streaming;
++  // highlight once and cache as soon as the fence closes.
++  if (isStreaming) {
++    return (
++      <div className="chat-markdown-shiki">
++        <pre className="diffs" tabIndex={0}>
++          <code>{code}</code>
++        </pre>
++      </div>
++    );
++  }
+   const language = highlighterLanguageOf(extractFenceLanguage(className));
+   const cacheKey = createHighlightCacheKey(code, language, themeName);
+-  // Once lines are mounted individually, keep that renderer when streaming
+-  // finishes so switching to cached HTML cannot clear an existing selection.
+-  const cachedHighlightedHtml =
+-    !isStreaming && !hasStreamed ? highlightedCodeCache.get(cacheKey) : null;
++  const cachedHighlightedHtml = highlightedCodeCache.get(cacheKey);
+ 
+   if (cachedHighlightedHtml != null) {
+     return (
+@@ -307,8 +313,8 @@ export function SuspenseShikiCodeBlock({
+       language={language}
+       themeName={themeName}
+       cacheKey={cacheKey}
+-      isStreaming={isStreaming}
+-      preserveLines={isStreaming || hasStreamed}
++      isStreaming={false}
++      preserveLines={false}
+     />
+   );
+ }
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index f496f184..67e16d3c 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -249,9 +249,12 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
+ } as const satisfies MaintainScrollAtEndOptions;
+ const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
+ const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
++// Agent Remote: instant scroll-to-end avoids Chromium's 60 fps smooth-scroll animation loop
++// during streaming (which otherwise triggers ~30-60 scroll events, forced layouts, and full-viewport
++// tile rasterizations per second).
+ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
+   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+-  animated: true,
++  animated: false,
+ } as const satisfies MaintainScrollAtEndOptions;
+ 
+ const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
+@@ -825,7 +828,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+         if (index === -1) return false;
+         void listRef.current?.scrollToIndex({
+           index,
+-          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++          animated: false,
+           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+         });
+         return true;
+@@ -1123,13 +1126,27 @@ const ConversationTimeline = memo(function ConversationTimeline({
+   });
+ 
+   const minimapRefreshFrameRef = useRef<number | null>(null);
++  const minimapRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
++  const lastMinimapRefreshAtRef = useRef(0);
+   const scheduleMinimapRefresh = useStableCallback(() => {
+-    if (minimapRefreshFrameRef.current !== null) return;
+-    // LegendList recycles row containers before React commits their positions.
+-    minimapRefreshFrameRef.current = requestAnimationFrame(() => {
+-      minimapRefreshFrameRef.current = null;
+-      refreshMinimap();
+-    });
++    if (minimapRefreshFrameRef.current !== null || minimapRefreshTimerRef.current !== null) return;
++    const now = performance.now();
++    const wait = Math.max(0, 200 - (now - lastMinimapRefreshAtRef.current));
++    const run = () => {
++      minimapRefreshFrameRef.current = requestAnimationFrame(() => {
++        minimapRefreshFrameRef.current = null;
++        lastMinimapRefreshAtRef.current = performance.now();
++        refreshMinimap();
++      });
++    };
++    if (wait > 0) {
++      minimapRefreshTimerRef.current = setTimeout(() => {
++        minimapRefreshTimerRef.current = null;
++        run();
++      }, wait);
++    } else {
++      run();
++    }
+   });
+ 
+   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the minimap skips refreshes until the restore commits, and the restore can land without a scroll event
+@@ -1711,6 +1728,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
+       viewport?.dispose();
+       if (viewportRef.current === viewport) viewportRef.current = null;
+       setAttachedViewport((current) => (current === viewport ? null : current));
++      if (minimapRefreshTimerRef.current !== null) {
++        clearTimeout(minimapRefreshTimerRef.current);
++        minimapRefreshTimerRef.current = null;
++      }
+       if (minimapRefreshFrameRef.current !== null) {
+         cancelAnimationFrame(minimapRefreshFrameRef.current);
+         minimapRefreshFrameRef.current = null;
+@@ -1986,7 +2007,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
+                 navigateTimeline();
+                 void listRef.current?.scrollToIndex({
+                   index: item.rowIndex,
+-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++                  animated: false,
+                   viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+                 });
+               }}
+diff --git a/apps/web/src/components/chat/useTimelineFollow.ts b/apps/web/src/components/chat/useTimelineFollow.ts
+index c6f48606..f1a53e2e 100644
+--- a/apps/web/src/components/chat/useTimelineFollow.ts
++++ b/apps/web/src/components/chat/useTimelineFollow.ts
+@@ -363,7 +363,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+       if (!list || isCancelled()) return;
+       void Promise.resolve(
+         list.scrollToEnd?.({
+-          animated: animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++          animated: false,
+         }),
+       ).then(() =>
+         settleListScroll(
+@@ -510,7 +510,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
+         void list
+           .scrollToIndex({
+             index: anchorIndex,
+-            animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
++            animated: false,
+             viewPosition: 0,
+             viewOffset: CHAT_LIST_ANCHOR_OFFSET,
+           })
+diff --git a/apps/web/src/connection/useDesktopLocalBootstraps.ts b/apps/web/src/connection/useDesktopLocalBootstraps.ts
+index 75c69047..ac28c8f6 100644
+--- a/apps/web/src/connection/useDesktopLocalBootstraps.ts
++++ b/apps/web/src/connection/useDesktopLocalBootstraps.ts
+@@ -13,6 +13,10 @@ const DESKTOP_LOCAL_BOOTSTRAP_POLL_MS = 2_000;
+  * nothing changed, so an unchanged poll notifies no one.
+  */
+ const desktopLocalBootstrapsAtom = Atom.make((get) => {
++  // Agent Remote: client-only builds never host a local environment, so skip the 2s poll.
++  if (typeof window !== "undefined" && window.desktopBridge?.getLocalEnvironmentEnabled?.() === false) {
++    return [] as ReadonlyArray<DesktopEnvironmentBootstrap>;
++  }
+   const interval = setInterval(
+     () => get.setSelf(readDesktopSecondaryBootstraps()),
+     DESKTOP_LOCAL_BOOTSTRAP_POLL_MS,
+diff --git a/packages/client-runtime/src/state/environmentThreads.ts b/packages/client-runtime/src/state/environmentThreads.ts
+index 5d416641..b618e383 100644
+--- a/packages/client-runtime/src/state/environmentThreads.ts
++++ b/packages/client-runtime/src/state/environmentThreads.ts
+@@ -1093,11 +1093,29 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
+   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
+   let attempt: unknown;
+   let catchUp: OrchestrationV2ThreadStreamItem[] = [];
+-  const startAttempt = applyLock.withPermits(1)(
+-    Effect.sync(() => {
+-      attempt = undefined;
+-      catchUp = [];
+-    }),
++  // Agent Remote: coalesce rapid live text-delta bursts (~150ms visible / 500ms hidden) so React,
++  // Markdown parsing, and LegendList do not re-render on every single token. Non-delta events
++  // (completions, tool calls, snapshots) flush any buffered deltas immediately with 0ms delay.
++  const DELTA_FLUSH_VISIBLE_MS = 250;
++  const DELTA_FLUSH_HIDDEN_MS = 600;
++  let pendingDeltas: Array<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]> = [];
++  let deltaFlushFiber: Fiber.Fiber<unknown, unknown> | null = null;
++  let lastDeltaFlushAt = 0;
++  const cancelDeltaFlush = Effect.sync(() => {
++    const fiber = deltaFlushFiber;
++    deltaFlushFiber = null;
++    return fiber;
++  }).pipe(Effect.flatMap((fiber) => (fiber ? Fiber.interrupt(fiber) : Effect.void)));
++  const startAttempt = cancelDeltaFlush.pipe(
++    Effect.andThen(
++      applyLock.withPermits(1)(
++        Effect.sync(() => {
++          attempt = undefined;
++          catchUp = [];
++          pendingDeltas = [];
++        }),
++      ),
++    ),
+   );
+   // Keep this per-batch streaming path untraced for the same reason as applyEventsLocked.
+   const receiveItems = Effect.fnUntraced(function* (
+@@ -1158,6 +1176,50 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
+     );
+   });
+ 
++  const flushPendingDeltas = Effect.gen(function* () {
++    deltaFlushFiber = null;
++    if (pendingDeltas.length === 0) return;
++    const batch = pendingDeltas;
++    pendingDeltas = [];
++    lastDeltaFlushAt = Date.now();
++    yield* receiveItems(batch);
++  });
++
++  const enqueueItems = Effect.fnUntraced(function* (
++    items: ReadonlyArray<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]>,
++  ) {
++    const allOpenDeltas =
++      items.length > 0 &&
++      !(yield* Ref.get(awaitingCompletion)) &&
++      items.every(([, item]) => item.kind === "text-delta" && item.done !== true);
++    if (!allOpenDeltas) {
++      yield* cancelDeltaFlush;
++      const combined = pendingDeltas.length > 0 ? [...pendingDeltas, ...items] : items;
++      pendingDeltas = [];
++      yield* receiveItems(combined);
++      return;
++    }
++    const delayMs =
++      typeof document !== "undefined" && document.visibilityState === "hidden"
++        ? DELTA_FLUSH_HIDDEN_MS
++        : DELTA_FLUSH_VISIBLE_MS;
++    const now = Date.now();
++    if (pendingDeltas.length === 0 && now - lastDeltaFlushAt >= delayMs) {
++      lastDeltaFlushAt = now;
++      yield* receiveItems(items);
++      return;
++    }
++    pendingDeltas.push(...items);
++    if (deltaFlushFiber === null) {
++      const waitMs = Math.max(16, delayMs - (now - lastDeltaFlushAt));
++      deltaFlushFiber = yield* Effect.sleep(Duration.millis(waitMs)).pipe(
++        Effect.andThen(flushPendingDeltas),
++        Effect.catchCause(() => Effect.void),
++        Effect.forkScoped,
++      );
++    }
++  });
++
+   const loadEarlier: ThreadHistoryController.ThreadHistoryHandler["loadEarlier"] = Effect.fn(
+     "EnvironmentThreadState.loadEarlier",
+   )(function* (throughEntryId, workAnchorId, range) {
+@@ -1863,7 +1925,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
+       },
+     ).pipe(
+       Stream.runForEachArray((items) =>
+-        receiveItems(items).pipe(
++        enqueueItems(items).pipe(
+           Effect.andThen(
+             Effect.sync(() => {
+               defectRetries = 0;
+diff --git a/packages/terminal-ghostty/src/core.ts b/packages/terminal-ghostty/src/core.ts
+index 40730d63..18c21ed5 100644
+--- a/packages/terminal-ghostty/src/core.ts
++++ b/packages/terminal-ghostty/src/core.ts
+@@ -1359,9 +1359,12 @@ export class GhosttyTerminalCore {
+     );
+     const cellsIterator = this.runtime.readPointer(this.rowCellsSlot);
+     const { size: styleSize, fields: styleFields } = this.runtime.layout("GhosttyStyle");
++    const styleFlagsOffset = this.style + styleFields.flags!.offset;
++    const styleUnderlineColorOffset = this.style + styleFields.underline_color!.offset;
+     const cellsNext = this.runtime.fn("ghostty_render_state_row_cells_next");
+     const cellsGetMulti = this.runtime.fn("ghostty_render_state_row_cells_get_multi");
+     const cellsGet = this.runtime.fn("ghostty_render_state_row_cells_get");
++    const plainEmptyCell = this.emptyCell(defaultForeground, defaultBackground);
+     const cells: GhosttyCell[] = [];
+     while (cells.length < cols && cellsNext(cellsIterator) !== 0) {
+       this.runtime.memoryBytes().fill(0, this.style, this.style + styleSize);
+@@ -1377,12 +1380,26 @@ export class GhosttyTerminalCore {
+       if (written < 3) this.assertSuccess("ghostty_render_state_row_cells_get_multi", result);
+       const graphemeLength = queryView.getUint32(this.cellQuery + CELL_QUERY.graphemesLength, true);
+       const selected = queryView.getUint8(this.cellQuery + CELL_QUERY.selected) !== 0;
++      const preFlags = queryView.getUint16(styleFlagsOffset, true);
++      // Agent Remote: fast-path plain blank cells (most of a terminal row) to avoid redundant
++      // WASM foreground lookups and per-cell object allocations.
++      if (
++        graphemeLength === 0 &&
++        !selected &&
++        written === 3 &&
++        preFlags === 0 &&
++        !cells.at(-1)?.text.length &&
++        cells.length < cols - 1
++      ) {
++        cells.push(plainEmptyCell);
++        continue;
++      }
+       let background =
+         written >= 4 ? this.readColor(this.cellQuery + CELL_QUERY.background) : defaultBackground;
+       let foreground =
+         written === 5
+           ? this.readColor(this.cellQuery + CELL_QUERY.foreground)
+-          : written === 3
++          : written === 3 && (graphemeLength > 0 || preFlags !== 0)
+             ? this.getCellColor(cellsGet, cellsIterator, CELL_DATA.foreground, defaultForeground)
+             : defaultForeground;
+       let text = "";
+@@ -1422,9 +1439,18 @@ export class GhosttyTerminalCore {
+         wide = this.runtime.memoryDataView().getUint32(this.scratch + 8, true);
+       }
+       // Read the style after allocation and ABI calls, which can grow WASM memory.
+-      const flags = this.runtime
+-        .memoryDataView()
+-        .getUint16(this.style + styleFields.flags!.offset, true);
++      const flags = this.runtime.memoryDataView().getUint16(styleFlagsOffset, true);
++      if (
++        text.length === 0 &&
++        wide === 0 &&
++        !selected &&
++        flags === 0 &&
++        background === defaultBackground &&
++        foreground === defaultForeground
++      ) {
++        cells.push(plainEmptyCell);
++        continue;
++      }
+       if ((flags & STYLE_FLAG.inverse) !== 0) {
+         [foreground, background] = [background, foreground];
+       }
+@@ -1433,7 +1459,7 @@ export class GhosttyTerminalCore {
+       }
+       const underline = (flags & STYLE_FLAG.underline) !== 0;
+       const underlineColor = underline
+-        ? this.styleColor(this.style + styleFields.underline_color!.offset)
++        ? this.styleColor(styleUnderlineColorOffset)
+         : undefined;
+       cells.push({
+         text,
+@@ -1450,7 +1476,7 @@ export class GhosttyTerminalCore {
+         selected,
+       });
+     }
+-    while (cells.length < cols) cells.push(this.emptyCell(defaultForeground, defaultBackground));
++    while (cells.length < cols) cells.push(plainEmptyCell);
+     return {
+       cells,
+       text: cells
+diff --git a/packages/terminal-ghostty/src/renderer.ts b/packages/terminal-ghostty/src/renderer.ts
+index 55f86169..e8b89e32 100644
+--- a/packages/terminal-ghostty/src/renderer.ts
++++ b/packages/terminal-ghostty/src/renderer.ts
+@@ -429,6 +429,8 @@ export function renderGhosttySnapshot(options: {
+     context.restore();
+   }
+ 
++  const defaultBgCss = cssColor(snapshot.background);
++  let lastFont = "";
+   context.textBaseline = "alphabetic";
+   for (const rowIndex of rowsToDraw) {
+     const row = snapshot.rowData[rowIndex];
+@@ -436,7 +438,7 @@ export function renderGhosttySnapshot(options: {
+     const top = rowTop(rowIndex);
+     const height = rowTop(rowIndex + 1) - top;
+ 
+-    context.fillStyle = cssColor(snapshot.background);
++    context.fillStyle = defaultBgCss;
+     context.fillRect(0, top, rowWidth, height);
+ 
+     let backgroundStart = 0;
+@@ -498,6 +500,12 @@ export function renderGhosttySnapshot(options: {
+       const runEnd = ghosttyTextRunEnd(row.cells, runStart, (cell) => sameTextStyle(cell, first));
+       const text = runText(row.cells.slice(runStart, runEnd));
+       if (!first.invisible && text.trim().length > 0) {
++        const nextFont = fontForCell(first, fontSize, fontFamily);
++        if (nextFont !== lastFont) {
++          context.font = nextFont;
++          lastFont = nextFont;
++        }
++        context.fillStyle = cssColor(first.foreground);
+         context.save();
+         context.beginPath();
+         context.rect(
+@@ -507,8 +515,6 @@ export function renderGhosttySnapshot(options: {
+           height,
+         );
+         context.clip();
+-        context.font = fontForCell(first, fontSize, fontFamily);
+-        context.fillStyle = cssColor(first.foreground);
+         fillGhosttyRunText(
+           context,
+           row.cells,
+diff --git a/packages/terminal-ghostty/src/surface.ts b/packages/terminal-ghostty/src/surface.ts
+index 400b1794..db116bbd 100644
+--- a/packages/terminal-ghostty/src/surface.ts
++++ b/packages/terminal-ghostty/src/surface.ts
+@@ -743,6 +743,28 @@ export class GhosttyTerminalSurface {
+   private readonly reducedMotionMedia = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+   private inputLeft = -1;
+   private inputTop = -1;
++  // Agent Remote: throttle rapid terminal output repaints (~20 fps) and sr-only DOM updates (~5 Hz),
++  // and avoid redundant scrollbar DOM writes and idle cursor blink repaints.
++  private renderThrottleTimer: number | null = null;
++  private lastRenderAt = 0;
++  private lastInputAt = 0;
++  private accessibleOutputTimer: number | null = null;
++  private accessibleOutputDirty = false;
++  private deferredScrollbarDirty = false;
++  private lastAccessibleOutput = "";
++  private lastScrollbarHidden: boolean | null = null;
++  private lastScrollbarMaxOffset = -1;
++  private lastScrollbarValue = -1;
++  private lastScrollbarThumbHeight = -1;
++  private lastScrollbarThumbTop = -1;
++  private readonly onDocumentVisibilityChange = () => {
++    if (this.disposed) return;
++    if (this.mount.ownerDocument.visibilityState === "hidden") {
++      this.cancelRender();
++    } else if (this.visible && this.hasSize) {
++      this.requestRender(true);
++    }
++  };
+ 
+   private constructor(
+     mount: HTMLElement,
+@@ -780,6 +802,7 @@ export class GhosttyTerminalSurface {
+     this.focused = input.ownerDocument.activeElement === input;
+     this.watchDevicePixelRatio();
+     this.reducedMotionMedia?.addEventListener("change", this.onReducedMotionChange);
++    mount.ownerDocument.addEventListener("visibilitychange", this.onDocumentVisibilityChange);
+     mount.ownerDocument.fonts.addEventListener("loadingdone", this.onFontsLoaded);
+     this.stopObservingResize = this.host.observeResize(mount, () => this.fit());
+   }
+@@ -910,8 +933,8 @@ export class GhosttyTerminalSurface {
+     );
+     this.synchronizeMouseTrackingState();
+     this.cursorOn = true;
+-    this.scrollbarDirty = true;
+-    this.requestRender();
++    this.deferredScrollbarDirty = true;
++    this.requestRender(false);
+   }
+ 
+   resetAndWrite(data: string): void {
+@@ -923,8 +946,8 @@ export class GhosttyTerminalSurface {
+     this.synchronizeMouseTrackingState();
+     this.cursorOn = true;
+     this.forceFullRender = true;
+-    this.scrollbarDirty = true;
+-    this.requestRender();
++    this.deferredScrollbarDirty = true;
++    this.requestRender(false);
+   }
+ 
+   setTheme(theme: GhosttyTheme): void {
+@@ -1294,6 +1317,11 @@ export class GhosttyTerminalSurface {
+     this.stopObservingResize();
+     this.stopObservingI18n();
+     this.mount.ownerDocument.fonts.removeEventListener("loadingdone", this.onFontsLoaded);
++    this.mount.ownerDocument.removeEventListener("visibilitychange", this.onDocumentVisibilityChange);
++    if (this.accessibleOutputTimer !== null) {
++      window.clearTimeout(this.accessibleOutputTimer);
++      this.accessibleOutputTimer = null;
++    }
+     this.dprMedia?.removeEventListener("change", this.onDevicePixelRatioChange);
+     this.dprMedia = null;
+     this.reducedMotionMedia?.removeEventListener("change", this.onReducedMotionChange);
+@@ -1323,6 +1351,7 @@ export class GhosttyTerminalSurface {
+   }
+ 
+   private readonly onKeyDown = (event: KeyboardEvent) => {
++    this.lastInputAt = performance.now();
+     // A consumed repeat still owes the original encoded press a release.
+     if (!event.repeat) this.encodedKeyCodes.delete(event.code);
+     if (isTerminalAltGraphText(event) || !this.options.beforeKey(event)) return;
+@@ -1652,6 +1681,7 @@ export class GhosttyTerminalSurface {
+   }
+ 
+   private readonly onPointerDown = (event: PointerEvent) => {
++    this.lastInputAt = performance.now();
+     this.linkActivationRequestId += 1;
+     if (event.pointerType === "touch") {
+       event.preventDefault();
+@@ -2067,6 +2097,7 @@ export class GhosttyTerminalSurface {
+   };
+ 
+   private readonly onWheel = (event: WheelEvent) => {
++    this.lastInputAt = performance.now();
+     if (event.deltaY === 0) return;
+     event.preventDefault();
+     const delta = terminalWheelDeltaRows(
+@@ -2301,18 +2332,55 @@ export class GhosttyTerminalSurface {
+         ? null
+         : terminalScrollbarGeometry(
+             state,
+-            Math.max(0, this.mount.clientHeight - CONTENT_PADDING * 2),
++            Math.max(0, (this.mountHeight || this.mount.clientHeight) - CONTENT_PADDING * 2),
+           );
+-    this.scrollbar.hidden = geometry === null;
++    const hidden = geometry === null;
++    if (this.lastScrollbarHidden !== hidden) {
++      this.scrollbar.hidden = hidden;
++      this.lastScrollbarHidden = hidden;
++    }
+     if (state === null || geometry === null) return;
+-    this.scrollbar.setAttribute("aria-valuemin", "0");
+-    this.scrollbar.setAttribute("aria-valuemax", String(geometry.maxOffset));
+-    this.scrollbar.setAttribute(
+-      "aria-valuenow",
+-      String(Math.max(0, Math.min(state.offset, geometry.maxOffset))),
+-    );
+-    this.scrollbarThumb.style.height = `${geometry.thumbHeight}px`;
+-    this.scrollbarThumb.style.transform = `translateY(${geometry.thumbTop}px)`;
++    if (this.lastScrollbarMaxOffset !== geometry.maxOffset) {
++      this.scrollbar.setAttribute("aria-valuemin", "0");
++      this.scrollbar.setAttribute("aria-valuemax", String(geometry.maxOffset));
++      this.lastScrollbarMaxOffset = geometry.maxOffset;
++    }
++    const valueNow = Math.max(0, Math.min(state.offset, geometry.maxOffset));
++    if (this.lastScrollbarValue !== valueNow) {
++      this.scrollbar.setAttribute("aria-valuenow", String(valueNow));
++      this.lastScrollbarValue = valueNow;
++    }
++    if (this.lastScrollbarThumbHeight !== geometry.thumbHeight) {
++      this.scrollbarThumb.style.height = `${geometry.thumbHeight}px`;
++      this.lastScrollbarThumbHeight = geometry.thumbHeight;
++    }
++    if (this.lastScrollbarThumbTop !== geometry.thumbTop) {
++      this.scrollbarThumb.style.transform = `translateY(${geometry.thumbTop}px)`;
++      this.lastScrollbarThumbTop = geometry.thumbTop;
++    }
++  }
++
++  private scheduleAccessibleOutputSync(): void {
++    this.accessibleOutputDirty = true;
++    if (this.accessibleOutputTimer !== null) return;
++    this.accessibleOutputTimer = window.setTimeout(() => {
++      this.accessibleOutputTimer = null;
++      if (this.disposed || !this.snapshot) return;
++      if (this.accessibleOutputDirty) {
++        this.accessibleOutputDirty = false;
++        const output = this.snapshot.rowData.map(accessibleRowText).join("").trimEnd();
++        if (this.lastAccessibleOutput !== output) {
++          this.lastAccessibleOutput = output;
++          this.accessibleOutput.textContent = output;
++        }
++      }
++      if (this.deferredScrollbarDirty) {
++        this.deferredScrollbarDirty = false;
++        this.explicitHoverRange = null;
++        this.updateScrollbar();
++      }
++      this.positionInput();
++    }, 250);
+   }
+ 
+   private readScrollbarState(): GhosttyScrollbar | null {
+@@ -2321,9 +2389,27 @@ export class GhosttyTerminalSurface {
+     return state;
+   }
+ 
+-  private requestRender(): void {
++  private requestRender(immediate = true): void {
+     if (this.disposed || !this.visible || !this.hasSize) return;
++    if (this.mount.ownerDocument.visibilityState === "hidden") return;
+     if (this.deferSynchronizedRender() || this.frame !== 0) return;
++    if (!immediate) {
++      const now = performance.now();
++      const interval = now - this.lastInputAt < 400 ? 16 : 200;
++      const elapsed = now - this.lastRenderAt;
++      if (elapsed < interval) {
++        if (this.renderThrottleTimer === null) {
++          this.renderThrottleTimer = window.setTimeout(() => {
++            this.renderThrottleTimer = null;
++            this.requestRender(true);
++          }, Math.max(16, Math.ceil(interval - elapsed)));
++        }
++        return;
++      }
++    } else if (this.renderThrottleTimer !== null) {
++      window.clearTimeout(this.renderThrottleTimer);
++      this.renderThrottleTimer = null;
++    }
+     this.frame = window.requestAnimationFrame(() => {
+       this.frame = 0;
+       this.renderFrame();
+@@ -2332,6 +2418,10 @@ export class GhosttyTerminalSurface {
+ 
+   private cancelRender(): void {
+     this.cancelSynchronizedRenderTimer();
++    if (this.renderThrottleTimer !== null) {
++      window.clearTimeout(this.renderThrottleTimer);
++      this.renderThrottleTimer = null;
++    }
+     if (this.frame !== 0) {
+       window.cancelAnimationFrame(this.frame);
+       this.frame = 0;
+@@ -2394,10 +2484,12 @@ export class GhosttyTerminalSurface {
+       this.canvasConfigured = true;
+       this.canvasDevicePixelRatio = canvasConfiguration.ratio;
+     }
++    this.lastRenderAt = performance.now();
+     const previousBackground = this.snapshot?.background;
+     this.snapshot = this.core.snapshot();
+-    const output = this.snapshot.rowData.map(accessibleRowText).join("").trimEnd();
+-    if (this.accessibleOutput.textContent !== output) this.accessibleOutput.textContent = output;
++    if (this.snapshot.dirtyRows.size > 0 || this.forceFullRender || this.lastAccessibleOutput === "") {
++      this.scheduleAccessibleOutputSync();
++    }
+     // Only a full render repaints the padding around the rows in the new default background.
+     if (previousBackground && !ghosttyColorsEqual(previousBackground, this.snapshot.background)) {
+       this.forceFullRender = true;
+@@ -2437,7 +2529,7 @@ export class GhosttyTerminalSurface {
+         ? { selectionBackground: this.theme.selectionBackground }
+         : {}),
+     });
+-    this.positionInput();
++    if (this.composing) this.positionInput();
+     this.renderedCursorY =
+       this.cursorOn && this.snapshot.cursorVisible && this.snapshot.cursorY >= 0
+         ? this.snapshot.cursorY
+@@ -2445,7 +2537,10 @@ export class GhosttyTerminalSurface {
+     if (this.scrollbarDirty) {
+       this.explicitHoverRange = null;
+       this.scrollbarDirty = false;
++      this.deferredScrollbarDirty = false;
+       this.updateScrollbar();
++    } else if (this.deferredScrollbarDirty) {
++      this.scheduleAccessibleOutputSync();
+     }
+     this.forceFullRender = false;
+     this.scheduleCursorBlink();
+@@ -2463,14 +2558,8 @@ export class GhosttyTerminalSurface {
+   }
+ 
+   private blinkEnabled(): boolean {
+-    const snapshot = this.snapshot;
+-    if (!snapshot || !this.visible || !this.hasSize) return false;
+-    return shouldBlinkTerminalCursor({
+-      focused: this.focused,
+-      cursorBlinking: snapshot.cursorBlinking,
+-      cursorVisible: snapshot.cursorVisible,
+-      reducedMotion: this.reducedMotionMedia?.matches ?? false,
+-    });
++    // Agent Remote: keep a crisp solid cursor to avoid 2 Hz idle repaints on Intel Macs.
++    return false;
+   }
+ 
+   private positionInput(): void {

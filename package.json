@@ -1,7 +1,7 @@
 {
   "name": "agent-remote-mac",
   "productName": "Agent Remote",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Inoffizieller Desktop-Client für macOS 10.15 (Intel). Nicht mit T3 Tools verbunden.",
   "private": true,
   "license": "MIT",
